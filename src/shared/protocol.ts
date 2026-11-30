@@ -54,6 +54,8 @@ export type ParentToSolver =
           problem: ProblemData | null;
           problemError?: string;
           form: SubmitFormData;
+          /** 바로 앞 제출이 접수되지 않고 제출 화면으로 돌아왔을 때 알릴 말 */
+          notice?: string;
       }
     | { type: 'submit-result'; ok: boolean; message?: string }
     /** 다른 탭에서 문제 페이지를 열어 문제 데이터가 새로 저장됨 */

@@ -189,10 +189,60 @@ const showNativeForm = (notice?: string) => {
     form.before(button);
 };
 
+// ── 제출이 되돌아왔는지 ───────────────────────────────────────────
+// BOJ가 제출을 거절하면(보안 확인 실패, 너무 잦은 제출 등) 채점 현황 대신 제출 화면을 다시 엽니다.
+// 주소에 웹 코더 표시가 남아 있어 웹 코더가 아무 말 없이 다시 뜨므로, 제출 직전에 표시해 두었다가 알립니다.
+const SUBMITTED_KEY = 'webcoder-submitted';
+const SUBMIT_RETURN_WINDOW_MS = 2 * 60 * 1000;
+
+const markSubmitted = (problemId: string) => {
+    try {
+        sessionStorage.setItem(SUBMITTED_KEY, JSON.stringify({ problemId, at: Date.now() }));
+    } catch {}
+};
+const clearSubmitted = () => {
+    try {
+        sessionStorage.removeItem(SUBMITTED_KEY);
+    } catch {}
+};
+
+/** 이 페이지가 방금 한 제출의 결과(BOJ가 거절해 다시 연 제출 화면)인지. 표시는 한 번 읽으면 지웁니다. */
+const cameBackFromSubmit = (problemId: string) => {
+    let mark: { problemId?: string; at?: number } | null = null;
+    try {
+        mark = JSON.parse(sessionStorage.getItem(SUBMITTED_KEY) ?? 'null');
+    } catch {}
+    clearSubmitted();
+    if (mark?.problemId !== problemId || !mark.at) return false;
+    if (Date.now() - mark.at > SUBMIT_RETURN_WINDOW_MS) return false;
+    // 뒤로 가기나 다른 페이지(채점 현황 등)에서 들어온 것은 아님: 제출 화면이 자기 자신에게 폼을 보낸 결과
+    const nav = performance.getEntriesByType('navigation')[0] as
+        | PerformanceNavigationTiming
+        | undefined;
+    if (nav && nav.type !== 'navigate') return false;
+    try {
+        return new URL(document.referrer).pathname === location.pathname;
+    } catch {
+        return false;
+    }
+};
+
+/** BOJ가 제출 화면에 띄운 오류 문구 (있으면) */
+const bojErrorText = () =>
+    document
+        .querySelector('.alert-danger, .alert-warning')
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim() ?? '';
+
+let returnNotice: string | null = null;
+
 const mount = async () => {
     const form = getForm();
     const problemId = getProblemId();
     if (!form || !problemId) return;
+    // 처음 연 한 번만 알립니다.
+    const notice = returnNotice;
+    returnNotice = null;
 
     injectStyle();
     clearTimeout(submitWatchTimer);
@@ -250,7 +300,14 @@ const mount = async () => {
                 formDataPromise,
                 problemPromise,
             ]);
-            post({ type: 'init', problemId, problem, problemError: error, form: formData });
+            post({
+                type: 'init',
+                problemId,
+                problem,
+                problemError: error,
+                form: formData,
+                notice: notice ?? undefined,
+            });
             return;
         }
 
@@ -268,12 +325,18 @@ const mount = async () => {
         }
 
         if (message.type === 'submit') {
-            const reply = await callMain({
-                type: 'submit',
-                languageId: message.languageId,
-                source: message.source,
-                codeOpen: message.codeOpen,
-            });
+            markSubmitted(problemId);
+            // BOJ 보안 확인이 준비되기를 기다릴 수 있어 넉넉히 (boj-main.ts의 SUBMIT_READY_WAIT_MS)
+            const reply = await callMain(
+                {
+                    type: 'submit',
+                    languageId: message.languageId,
+                    source: message.source,
+                    codeOpen: message.codeOpen,
+                },
+                20000
+            );
+            if (!reply.ok) clearSubmitted();
             if (reply.needsVerification) {
                 // 코드는 이미 원래 폼에 채워져 있으므로 원래 폼을 보여 주고 인증을 맡깁니다.
                 showNativeForm(
@@ -307,6 +370,13 @@ void (async () => {
     if (!(await waitForForm())) return;
     // "웹 코더로 제출" 탭으로 들어왔으면 바로 열고, 그냥 "제출"로 들어왔으면 원래 화면을 둡니다.
     const open = location.hash === SOLVER_HASH;
+    const problemId = getProblemId();
+    if (open && problemId && cameBackFromSubmit(problemId)) {
+        const reason = bojErrorText();
+        returnNotice = `BOJ가 제출을 받지 않고 제출 화면으로 돌려보냈습니다.${
+            reason ? ` (${reason})` : ''
+        } 잠시 뒤 다시 제출해 주세요.`;
+    }
     if (open) addSolverTab(() => void mount());
     else showNativeForm();
     if (open) void mount();

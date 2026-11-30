@@ -73,7 +73,40 @@ const fill = (req: Extract<MainRequest, { type: 'fill' }>): MainReply => {
     return { id: req.id, ok };
 };
 
-const submit = (req: Extract<MainRequest, { type: 'submit' }>): MainReply => {
+type SubmitPageWindow = { recaptcha_required?: number };
+
+/**
+ * BOJ 제출 버튼을 눌러도 되는지. BOJ는 보안 확인(reCAPTCHA)이 준비될 때까지 진짜 제출 버튼(#submit_button)을
+ * 숨겨 둡니다. 그 전에 누르면 토큰 없이 폼이 그대로 전송되거나(페이지 스크립트가 아직 안 붙은 경우)
+ * 아무 일도 일어나지 않아, BOJ가 거절하고 제출 화면을 다시 엽니다.
+ */
+const submitReady = () => {
+    if (document.readyState !== 'complete') return false;
+    if (!(window as unknown as SubmitPageWindow).recaptcha_required) return true;
+    const button = document.querySelector<HTMLElement>('#submit_button');
+    // 폼은 웹 코더가 숨겨 두므로 화면 표시 여부가 아니라 버튼 자신의 display를 봅니다.
+    return !button || getComputedStyle(button).display !== 'none';
+};
+
+/** 제출 버튼이 준비될 때까지 기다립니다. (보통 페이지를 연 뒤 1~2초) */
+const SUBMIT_READY_WAIT_MS = 15000;
+const waitSubmitReady = async () => {
+    const until = Date.now() + SUBMIT_READY_WAIT_MS;
+    while (!submitReady()) {
+        if (Date.now() > until) return false;
+        await new Promise((r) => setTimeout(r, 100));
+    }
+    return true;
+};
+
+const submit = async (req: Extract<MainRequest, { type: 'submit' }>): Promise<MainReply> => {
+    if (!(await waitSubmitReady())) {
+        return {
+            id: req.id,
+            ok: false,
+            message: 'BOJ 보안 확인이 아직 준비되지 않았습니다. 잠시 뒤 다시 제출해 주세요.',
+        };
+    }
     const f = form();
     if (!f) return { id: req.id, ok: false, message: '제출 폼을 찾지 못했습니다.' };
 
@@ -104,7 +137,7 @@ const submit = (req: Extract<MainRequest, { type: 'submit' }>): MainReply => {
     return { id: req.id, ok: true };
 };
 
-window.addEventListener(MAIN_REQUEST_EVENT, (event) => {
+window.addEventListener(MAIN_REQUEST_EVENT, async (event) => {
     let req: MainRequest;
     try {
         req = JSON.parse(String((event as CustomEvent).detail)) as MainRequest;
@@ -120,7 +153,7 @@ window.addEventListener(MAIN_REQUEST_EVENT, (event) => {
                   ? (codeMirror()?.refresh?.(), { id: req.id, ok: true })
                   : req.type === 'fill'
                     ? fill(req)
-                    : submit(req);
+                    : await submit(req);
     } catch (error) {
         reply = {
             id: req.id,

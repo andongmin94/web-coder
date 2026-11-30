@@ -129,6 +129,7 @@ const init = async (data: {
     problem: ProblemData | null;
     problemError?: string;
     form: SubmitFormData;
+    notice?: string;
 }) => {
     state.problemId = data.problemId;
     problemPane.renderHeader();
@@ -193,6 +194,7 @@ const init = async (data: {
             `이 제출의 언어${label ? `(${label})` : ''}는 웹 코더에서 실행할 수 없어 저장해 둔 코드를 열었습니다.`
         );
     }
+    if (data.notice) showToast(data.notice, 'error');
     editor.focus();
 };
 
