@@ -22,6 +22,7 @@ import { CodeEditor } from './editor.ts';
 import { setupEditorSettings } from './editor-settings.ts';
 import { els } from './elements.ts';
 import { createIntelRegistry } from './intel-registry.ts';
+import { setupLanguagePicker } from './language-picker.ts';
 import { createProblemPane } from './problem-pane.ts';
 import { createResultsView } from './results-view.ts';
 import { createRunController } from './run-controller.ts';
@@ -82,6 +83,8 @@ const submitFlow = createSubmitFlow({ state, els, editor, store, results, showTo
 const { intelFor } = createIntelRegistry(pool);
 const templates = setupTemplates({ state, els, editor, store, intelFor, showToast });
 const problemPane = createProblemPane({ state, els, editor, results, bojOrigin });
+/** 언어 상자 (BOJ 제출 페이지와 같은 모양, 값은 els.languageSelect에) */
+const languagePicker = setupLanguagePicker(els.languageSelect);
 
 // ── 언어 ─────────────────────────────────────────────────────────
 /** 언어를 빠르게 연달아 바꿀 때 늦게 끝난 앞의 전환을 버리기 위한 번호 */
@@ -92,6 +95,7 @@ const switchLanguage = async (lang: ResolvedLanguage, initialCode?: string) => {
     state.switching = true;
     if (state.current) store.saveCodeNow();
     els.languageSelect.value = lang.id;
+    languagePicker.refresh();
 
     const saved = state.problemId ? await storage.getCode(state.problemId, lang.id) : undefined;
     const code = initialCode ?? saved ?? (await templateFor(lang.runtime));
