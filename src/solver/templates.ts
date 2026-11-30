@@ -6,6 +6,7 @@ import type { CodeEditor } from './editor.ts';
 import type { Elements } from './elements.ts';
 import type { SolverState } from './state.ts';
 import { storage } from './storage.ts';
+import { templateCursor } from './template-cursor.ts';
 import type { ShowToast } from './toast.ts';
 
 /** 템플릿을 나눠 저장하는 단위 (C++17과 C++20은 같은 템플릿) */
@@ -44,11 +45,8 @@ export const setupTemplates = (deps: {
         const custom = await storage.getTemplate(lang.runtime);
         const what = custom ? '내 템플릿' : '기본 템플릿';
         if (!confirm(`코드를 ${what}으로 되돌릴까요? 지금 코드는 사라집니다.`)) return;
-        editor.load(
-            custom ?? RUNTIMES[lang.runtime].template,
-            RUNTIMES[lang.runtime],
-            deps.intelFor(lang)
-        );
+        const code = custom ?? RUNTIMES[lang.runtime].template;
+        editor.load(code, RUNTIMES[lang.runtime], deps.intelFor(lang), templateCursor(code));
         store.saveCodeNow();
     });
     els.saveTemplateButton.addEventListener('click', async () => {

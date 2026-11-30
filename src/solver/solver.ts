@@ -31,6 +31,7 @@ import { createState } from './state.ts';
 import { storage } from './storage.ts';
 import { autoPrune, touchProblem } from './storage-prune.ts';
 import { createSubmitFlow } from './submit-flow.ts';
+import { templateCursor } from './template-cursor.ts';
 import { setupTemplates, templateFor } from './templates.ts';
 import { showToast } from './toast.ts';
 
@@ -106,7 +107,13 @@ const switchLanguage = async (lang: ResolvedLanguage, initialCode?: string) => {
     state.switching = false;
     state.current = lang;
     store.codeLoaded(saved, code);
-    editor.load(code, RUNTIMES[lang.runtime], intelFor(lang));
+    const fromTemplate = initialCode === undefined && saved === undefined;
+    editor.load(
+        code,
+        RUNTIMES[lang.runtime],
+        intelFor(lang),
+        fromTemplate ? templateCursor(code) : undefined
+    );
     void templates.updateTemplateMenu();
     pool.warmUp(lang);
 

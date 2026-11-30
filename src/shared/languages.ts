@@ -25,13 +25,15 @@ export type ResolvedLanguage = BojLanguage & {
     javaRelease?: string;
 };
 
+// 템플릿에서 코드를 쓸 줄(main 안의 빈 줄)은 들여쓰기를 넣어 둡니다. 새 문제를 열면 커서가 그 줄 끝에 갑니다.
+// (solver/templates.ts의 templateCursor)
 const CPP_TEMPLATE = `#include <bits/stdc++.h>
 using namespace std;
 
 int main() {
     ios::sync_with_stdio(false);
     cin.tie(0);
-
+    
     return 0;
 }
 `;
@@ -51,7 +53,7 @@ import java.util.*;
 public class Main {
     public static void main(String[] args) throws IOException {
         BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
-
+        
     }
 }
 `;
