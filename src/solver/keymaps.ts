@@ -34,6 +34,7 @@ import { acceptCompletion, closeBracketsKeymap, completionKeymap } from '@codemi
 import { foldKeymap } from '@codemirror/language';
 import { lintKeymap } from '@codemirror/lint';
 import { insertTab } from './tab.ts';
+import { smartEnter } from './enter.ts';
 import { formatDocument } from './format.ts';
 import { openReplacePanel } from './search-box.ts';
 import {
@@ -157,6 +158,8 @@ const VISUAL_STUDIO_KEYS = [
 
 /** 어느 키 설정이든 깔리는 기본 키 (CodeMirror 기본 + 자동 완성·Tab) */
 export const BASE_KEYS: readonly KeyBinding[] = [
+    // VS Code식 줄바꿈 (주석 이어 쓰기, Python 내어쓰기 등)
+    { key: 'Enter', run: smartEnter },
     ...closeBracketsKeymap,
     ...defaultKeymap,
     ...searchKeymap,

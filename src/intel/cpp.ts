@@ -8,7 +8,33 @@ import {
     parseClangDiagnostics,
     parseClangSignatures,
 } from './clang-parse.ts';
-import { lineColOf, wordStart, type LanguageIntel } from './types.ts';
+import { lineColOf, wordStart, type IntelCompletion, type LanguageIntel } from './types.ts';
+
+/** VS Code C++ 확장의 코드 조각처럼 자주 쓰는 틀 */
+export const CPP_SNIPPETS: IntelCompletion[] = [
+    {
+        label: 'fori',
+        kind: 'snippet',
+        detail: 'for (int i = 0; i < n; i++)',
+        apply: 'for (int ${i} = 0; ${i} < ${n}; ${i}++) {\n\t${}\n}',
+    },
+    {
+        label: 'forr',
+        kind: 'snippet',
+        detail: 'for (auto& x : v)',
+        apply: 'for (auto& ${x} : ${v}) {\n\t${}\n}',
+    },
+    { label: 'for', kind: 'snippet', detail: 'for 반복', apply: 'for (${}; ${}; ${}) {\n\t${}\n}' },
+    { label: 'while', kind: 'snippet', detail: 'while 반복', apply: 'while (${}) {\n\t${}\n}' },
+    { label: 'if', kind: 'snippet', detail: 'if 조건', apply: 'if (${}) {\n\t${}\n}' },
+    {
+        label: 'cout',
+        kind: 'snippet',
+        detail: "cout << … << '\\n'",
+        apply: "cout << ${} << '\\n';",
+    },
+    { label: 'cin', kind: 'snippet', detail: 'cin >> …', apply: 'cin >> ${};' },
+];
 
 /** clang의 줄/열(열은 UTF-8 바이트, 1부터) */
 const clangPosition = (code: string, pos: number) => {
@@ -27,7 +53,7 @@ export const createCppIntel = (analyze: CppAnalyze, std: string): LanguageIntel 
         const member = /(\.|->)$/.test(before);
         // `std::` 처럼 이름공간 뒤에서는 이름공간 수준의 선언이 필요하므로 멤버 전용 모드를 쓰지 않습니다.
         const scoped = /::$/.test(before);
-        if (!explicit && !member && !scoped && pos - from < 2) return null;
+        if (!explicit && !member && !scoped && pos - from < 1) return null;
         const output = await analyze({
             type: 'complete',
             source: code,
@@ -36,14 +62,13 @@ export const createCppIntel = (analyze: CppAnalyze, std: string): LanguageIntel 
             memberOnly: member,
         });
         if (output == null) return null;
-        return {
-            from,
-            items: parseClangCompletions(output, {
-                member,
-                source: scoped ? undefined : code,
-                keywords: !member && !scoped,
-            }),
-        };
+        const items = parseClangCompletions(output, {
+            member,
+            source: scoped ? undefined : code,
+            keywords: !member && !scoped,
+        });
+        if (!member && !scoped) items.push(...CPP_SNIPPETS.map((s) => ({ ...s, boost: 1 })));
+        return { from, items };
     },
 
     async signature(code, pos) {
