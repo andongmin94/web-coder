@@ -1,0 +1,131 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EditorState, type Transaction } from '@codemirror/state';
+import { indentOnInput, indentUnit } from '@codemirror/language';
+import { moveLineDown, moveLineUp } from '@codemirror/commands';
+import { cpp } from '@codemirror/lang-cpp';
+import { python } from '@codemirror/lang-python';
+import { autoIndent } from './auto-indent.ts';
+import { smartEnter } from './enter.ts';
+
+const LANGS = { cpp, python };
+
+const make = (lang: keyof typeof LANGS, src: string) => {
+    const pos = src.indexOf('|');
+    return EditorState.create({
+        doc: src.replace('|', ''),
+        selection: { anchor: pos },
+        extensions: [
+            LANGS[lang](),
+            indentUnit.of('    '),
+            EditorState.tabSize.of(4),
+            indentOnInput(),
+            autoIndent,
+        ],
+    });
+};
+const show = (state: EditorState) => {
+    const head = state.selection.main.head;
+    const doc = state.doc.toString();
+    return doc.slice(0, head) + '|' + doc.slice(head);
+};
+const run = (state: EditorState, cmd: typeof moveLineUp) => {
+    let out = state;
+    cmd({ state, dispatch: (tr: Transaction) => (out = tr.state) });
+    return out;
+};
+const paste = (state: EditorState, text: string) =>
+    state.update({ ...state.replaceSelection(text), userEvent: 'input.paste' }).state;
+const type = (state: EditorState, text: string) => {
+    for (const ch of text) {
+        const head = state.selection.main.head;
+        state = state.update({
+            changes: { from: head, insert: ch },
+            selection: { anchor: head + 1 },
+            userEvent: 'input.type',
+        }).state;
+    }
+    return state;
+};
+
+test('여러 줄 붙여넣기: 붙인 자리에 맞춰 들여쓰고 줄 사이 관계는 유지', () => {
+    const block = 'int main() {\n    |\n}';
+    // 들여쓰기 없이 복사한 블록
+    assert.equal(
+        show(paste(make('cpp', block), 'for (;;) {\n    a();\n}')),
+        'int main() {\n    for (;;) {\n        a();\n    }|\n}'
+    );
+    // 더 깊은 곳에서 통째로 복사한 블록
+    assert.equal(
+        show(paste(make('cpp', block), '        if (x) {\n            y();\n        }')),
+        'int main() {\n    if (x) {\n        y();\n    }|\n}'
+    );
+    // 줄 중간부터 복사해 첫 줄에만 들여쓰기가 없는 블록
+    assert.equal(
+        show(paste(make('cpp', block), 'for (;;) {\n        a();\n    }')),
+        'int main() {\n    for (;;) {\n        a();\n    }|\n}'
+    );
+    assert.equal(
+        show(
+            paste(make('python', 'def f():\n    |'), '        if x:\n            y()\n        z()')
+        ),
+        'def f():\n    if x:\n        y()\n    z()|'
+    );
+});
+
+test('붙여넣기: 한 줄이거나 문자열 안이면 그대로', () => {
+    assert.equal(
+        show(paste(make('cpp', 'int main() {\n    |\n}'), 'x();')),
+        'int main() {\n    x();|\n}'
+    );
+    assert.equal(show(paste(make('python', 's = """|"""'), 'a\n    b')), 's = """a\n    b|"""');
+});
+
+test('줄 옮기기: 옮긴 자리의 들여쓰기로', () => {
+    assert.equal(
+        show(
+            run(
+                make('cpp', 'int main() {\n    if (x) {\n        a();\n    }\n    b();|\n}'),
+                moveLineUp
+            )
+        ),
+        'int main() {\n    if (x) {\n        a();\n        b();|\n    }\n}'
+    );
+    assert.equal(
+        show(
+            run(
+                make('cpp', 'int main() {\n    if (x) {\n        a();|\n    }\n    b();\n}'),
+                moveLineDown
+            )
+        ),
+        'int main() {\n    if (x) {\n    }\n    a();|\n    b();\n}'
+    );
+});
+
+test('Python: except:·finally:·else:를 치면 블록 머리 들여쓰기로', () => {
+    for (const clause of ['except:', 'except ValueError:', 'finally:'])
+        assert.equal(
+            show(type(make('python', 'try:\n    x = 1\n    |'), clause)),
+            `try:\n    x = 1\n${clause}|`
+        );
+    assert.equal(
+        show(type(make('python', 'for i in a:\n    x = 1\n    |'), 'else:')),
+        'for i in a:\n    x = 1\nelse:|'
+    );
+    // 이미 맞춰 둔 안쪽 else는 그대로
+    const nested = 'if a:\n    if b:\n        x\n    |';
+    assert.equal(
+        show(type(make('python', nested), 'else:')),
+        'if a:\n    if b:\n        x\n    else:|'
+    );
+});
+
+test('Enter: 들여쓴 줄 맨 앞에서는 위에 빈 줄, Python 줄 잇기는 한 단계', () => {
+    let state = make('cpp', 'int main() {\n    |int x;\n}');
+    state = run(state, smartEnter);
+    assert.equal(show(state), 'int main() {\n\n    |int x;\n}');
+    state = run(make('python', 'x = a + \\|'), smartEnter);
+    assert.equal(show(state), 'x = a + \\\n    |');
+    state = run(make('python', 'x = a + \\\n    b + \\|'), smartEnter);
+    assert.equal(show(state), 'x = a + \\\n    b + \\\n    |');
+});

@@ -19,6 +19,7 @@ import type { LanguageIntel } from '../intel/types.ts';
 import { intelExtensions } from './intel-ext.ts';
 import { BASE_KEYS, keymapExtension, vimWriteHandler, type KeymapName } from './keymaps.ts';
 import { indentGuides } from './indent-guides.ts';
+import { autoIndent } from './auto-indent.ts';
 import { languageExtension } from './syntax.ts';
 import { formatContext } from './format.ts';
 import { searchBox } from './search-box.ts';
@@ -123,6 +124,7 @@ export class CodeEditor {
                 dropCursor(),
                 EditorState.allowMultipleSelections.of(true),
                 indentOnInput(),
+                autoIndent,
                 bracketMatching(),
                 closeBrackets(),
                 highlightActiveLine(),

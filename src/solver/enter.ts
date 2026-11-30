@@ -64,6 +64,12 @@ const adjustedIndent = (state: EditorState, pos: number, computed: number) => {
     if (state.facet(language)?.name === 'python' && PY_DEDENT.test(before))
         return Math.max(0, lineIndent - unit);
 
+    // Python 줄 잇기(`\`): 첫 잇는 줄만 한 단계 들여쓰고, 그 뒤로는 같은 들여쓰기
+    if (state.facet(language)?.name === 'python' && /\\\s*$/.test(before)) {
+        const prev = line.number > 1 ? state.doc.line(line.number - 1).text : '';
+        return /\\\s*$/.test(prev) ? lineIndent : lineIndent + unit;
+    }
+
     // 주석만 있는 줄 다음 (줄 끝에서 Enter)
     const lineComment = state.languageDataAt<{ line?: string }>('commentTokens', pos)[0]?.line;
     if (lineComment && before.trimStart().startsWith(lineComment) && after.trim() === '')
@@ -81,9 +87,23 @@ export const smartEnter: StateCommand = ({ state, dispatch }) => {
         return insertNewlineAndIndent({ state, dispatch });
     const pos = range.head;
 
+    // 들여쓴 줄의 맨 앞(공백 뒤)에서 Enter: 위에 빈 줄을 넣고 이 줄은 그대로 (위 줄에 공백이 남지 않게)
+    const line = state.doc.lineAt(pos);
+    const before = line.text.slice(0, pos - line.from);
+    if (before.length && before.trim() === '' && line.text.slice(before.length).trim()) {
+        dispatch(
+            state.update({
+                changes: { from: line.from, insert: state.lineBreak },
+                selection: EditorSelection.cursor(pos + state.lineBreak.length),
+                scrollIntoView: true,
+                userEvent: 'input',
+            })
+        );
+        return true;
+    }
+
     const comment = commentEnter(state, pos);
     if (comment) {
-        const line = state.doc.lineAt(pos);
         // 커서 뒤 공백은 지웁니다. (` * |  글` → 새 줄 ` * 글`)
         const to = comment.trimAfter
             ? pos + leadingSpaces(line.text.slice(pos - line.from)).length
