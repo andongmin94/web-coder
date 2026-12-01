@@ -35,6 +35,7 @@ import { foldKeymap } from '@codemirror/language';
 import { lintKeymap } from '@codemirror/lint';
 import { insertTab } from './tab.ts';
 import { smartEnter } from './enter.ts';
+import { smartBackspace } from './backspace.ts';
 import { formatDocument } from './format.ts';
 import { openReplacePanel } from './search-box.ts';
 import {
@@ -161,6 +162,8 @@ export const BASE_KEYS: readonly KeyBinding[] = [
     // VS Code식 줄바꿈 (주석 이어 쓰기, Python 내어쓰기 등)
     { key: 'Enter', run: smartEnter },
     ...closeBracketsKeymap,
+    // IntelliJ식: 빈 줄에서 Backspace는 맞는 들여쓰기로, 이미 맞으면 윗줄 끝으로
+    { key: 'Backspace', run: smartBackspace },
     ...defaultKeymap,
     ...searchKeymap,
     ...historyKeymap,

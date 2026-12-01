@@ -9,6 +9,7 @@ import {
     highlightSpecialChars,
     keymap,
     lineNumbers,
+    scrollPastEnd,
 } from '@codemirror/view';
 import { bracketMatching, foldGutter, indentOnInput, indentUnit } from '@codemirror/language';
 import { history } from '@codemirror/commands';
@@ -20,6 +21,7 @@ import { intelExtensions } from './intel-ext.ts';
 import { BASE_KEYS, keymapExtension, vimWriteHandler, type KeymapName } from './keymaps.ts';
 import { indentGuides } from './indent-guides.ts';
 import { autoIndent } from './auto-indent.ts';
+import { highlightUsages } from './usages.ts';
 import { languageExtension } from './syntax.ts';
 import { formatContext } from './format.ts';
 import { searchBox } from './search-box.ts';
@@ -131,6 +133,9 @@ export class CodeEditor {
                 activeLineYieldsToSelection,
                 indentGuides,
                 highlightSelectionMatches(),
+                // IntelliJ처럼: 커서가 놓인 이름의 사용처를 칠하고, 마지막 줄 아래로도 스크롤
+                highlightUsages,
+                scrollPastEnd(),
                 searchBox,
                 Prec.highest(
                     keymap.of([
