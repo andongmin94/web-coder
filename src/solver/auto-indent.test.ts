@@ -7,6 +7,7 @@ import { cpp } from '@codemirror/lang-cpp';
 import { python } from '@codemirror/lang-python';
 import { autoIndent } from './auto-indent.ts';
 import { smartEnter } from './enter.ts';
+import { insertTab } from './tab.ts';
 
 const LANGS = { cpp, python };
 
@@ -120,12 +121,35 @@ test('Python: except:·finally:·else:를 치면 블록 머리 들여쓰기로',
     );
 });
 
-test('Enter: 들여쓴 줄 맨 앞에서는 위에 빈 줄, Python 줄 잇기는 한 단계', () => {
+test('Enter: 빈 줄에도 들여쓰기를 남기고, Python 줄 잇기는 한 단계', () => {
     let state = make('cpp', 'int main() {\n    |int x;\n}');
     state = run(state, smartEnter);
-    assert.equal(show(state), 'int main() {\n\n    |int x;\n}');
+    assert.equal(show(state), 'int main() {\n    \n    |int x;\n}');
+    // Enter를 두 번: 위 빈 줄에도 공백이 남아 화살표로 올라가면 들여쓰기 끝에 섭니다.
+    state = run(run(make('cpp', 'int main() {\n    a();|\n}'), smartEnter), smartEnter);
+    assert.equal(show(state), 'int main() {\n    a();\n    \n    |\n}');
     state = run(make('python', 'x = a + \\|'), smartEnter);
     assert.equal(show(state), 'x = a + \\\n    |');
     state = run(make('python', 'x = a + \\\n    b + \\|'), smartEnter);
     assert.equal(show(state), 'x = a + \\\n    b + \\\n    |');
+});
+
+test('완전히 빈 줄에서 글자를 치면 들여쓰기부터, Tab은 한 번에 그 들여쓰기로', () => {
+    const typed = type(make('cpp', 'int main() {\n    if (x) {\n|\n    }\n}'), 'a');
+    assert.equal(show(typed), 'int main() {\n    if (x) {\n        a|\n    }\n}');
+    // 닫는 괄호는 그 뒤 다시 맞춰집니다.
+    const closing = type(make('cpp', 'int main() {\n    if (x) {\n        a();\n|\n}'), '}');
+    assert.equal(show(closing), 'int main() {\n    if (x) {\n        a();\n    }|\n}');
+    assert.equal(
+        show(type(make('python', 'def f():\n    x = 1\n|'), 'y')),
+        'def f():\n    x = 1\n    y|'
+    );
+    // 맨 바깥(0칸)이면 그대로
+    assert.equal(show(type(make('cpp', 'int x;\n|'), 'i')), 'int x;\ni|');
+
+    const tabbed = run(make('cpp', 'int main() {\n    if (x) {\n|\n    }\n}'), insertTab);
+    assert.equal(show(tabbed), 'int main() {\n    if (x) {\n        |\n    }\n}');
+    // 공백이 있는 줄에서는 원래처럼 다음 탭 위치까지
+    const spaced = run(make('cpp', 'int main() {\n  |\n}'), insertTab);
+    assert.equal(show(spaced), 'int main() {\n    |\n}');
 });

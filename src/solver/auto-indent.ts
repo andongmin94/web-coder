@@ -9,7 +9,7 @@ import {
     type Transaction,
     type TransactionSpec,
 } from '@codemirror/state';
-import { getIndentation, language, syntaxTree } from '@codemirror/language';
+import { getIndentation, getIndentUnit, language, syntaxTree } from '@codemirror/language';
 
 const leading = (text: string) => /^[ \t]*/.exec(text)![0];
 const columns = (ws: string, tabSize: number) =>
@@ -160,4 +160,56 @@ const pythonClauseFilter = EditorState.transactionFilter.of((tr) => {
     return tr;
 });
 
-export const autoIndent: Extension = [autoIndentFilter, pythonClauseFilter];
+/** 완전히 빈 줄이면 그 자리에 맞는 들여쓰기 칸 수 (빈 줄이 아니거나 0칸이면 null) */
+export const emptyLineIndent = (state: EditorState, pos: number) => {
+    const line = state.doc.lineAt(pos);
+    if (line.length !== 0) return null;
+    if (inStringOrComment(state, pos)) return null;
+    const indent =
+        state.facet(language)?.name === 'python'
+            ? pythonBlankIndent(state, line.number)
+            : getIndentation(state, line.from);
+    return indent ? indent : null;
+};
+
+/**
+ * Python의 빈 줄은 문법만으로는 본문이 이어지는지 끝났는지 알 수 없어(파일 끝이면 0칸이 됨) 위 줄을 봅니다.
+ * Enter를 눌렀을 때와 같은 규칙: `:`로 끝나면 한 단계 더, return 등 다음이면 한 단계 덜, 아니면 같게.
+ */
+const pythonBlankIndent = (state: EditorState, lineNumber: number) => {
+    for (let n = lineNumber - 1; n >= 1; n--) {
+        const text = state.doc.line(n).text;
+        if (!text.trim()) continue;
+        const indent = columns(leading(text), state.tabSize);
+        const code = text.replace(/#.*$/, '').trimEnd();
+        if (code.endsWith(':')) return indent + getIndentUnit(state);
+        if (/^\s*(return|break|continue|pass|raise)\b/.test(code))
+            return Math.max(0, indent - getIndentUnit(state));
+        return indent;
+    }
+    return 0;
+};
+
+/**
+ * 비어 있는 줄에서 글자를 치면 들여쓰기를 먼저 넣습니다. (커서가 맨 앞에 있어도 제자리에서 시작)
+ * 닫는 괄호 등은 그 뒤 indentOnInput이 다시 맞춥니다.
+ */
+const emptyLineTypingFilter = EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged || !tr.isUserEvent('input.type')) return tr;
+    const state = tr.startState;
+    if (state.selection.ranges.length !== 1 || !state.selection.main.empty) return tr;
+    let typed = '';
+    let count = 0;
+    tr.changes.iterChanges((fromA, toA, _fb, _tb, text) => {
+        count++;
+        if (fromA === toA) typed = text.toString();
+    });
+    if (count !== 1 || !typed.trim() || typed.includes('\n')) return tr;
+    const pos = state.selection.main.head;
+    const indent = emptyLineIndent(state, pos);
+    if (indent === null) return tr;
+    const from = state.doc.lineAt(pos).from;
+    return [tr, { changes: { from, insert: ' '.repeat(indent) }, sequential: true }];
+});
+
+export const autoIndent: Extension = [autoIndentFilter, pythonClauseFilter, emptyLineTypingFilter];

@@ -87,14 +87,20 @@ export const smartEnter: StateCommand = ({ state, dispatch }) => {
         return insertNewlineAndIndent({ state, dispatch });
     const pos = range.head;
 
-    // 들여쓴 줄의 맨 앞(공백 뒤)에서 Enter: 위에 빈 줄을 넣고 이 줄은 그대로 (위 줄에 공백이 남지 않게)
+    // 빈 줄에도 들여쓰기 공백을 남겨 둡니다. 나중에 화살표로 그 줄에 가면 커서가 맨 앞이 아니라
+    // 들여쓰기 끝에 서도록. (CodeMirror 기본은 공백만 남은 줄을 비움)
     const line = state.doc.lineAt(pos);
     const before = line.text.slice(0, pos - line.from);
-    if (before.length && before.trim() === '' && line.text.slice(before.length).trim()) {
+    const after = line.text.slice(before.length);
+    // - 들여쓴 줄의 맨 앞(공백 뒤): 위에 같은 들여쓰기의 빈 줄을 넣고 이 줄은 그대로
+    // - 공백만 있는 줄의 끝: 아래에 같은 들여쓰기의 줄을 하나 더
+    const lineStart = before.length > 0 && before.trim() === '';
+    if (lineStart && (after.trim() !== '' || after.length === 0)) {
+        const insert = after ? before + state.lineBreak : state.lineBreak + before;
         dispatch(
             state.update({
-                changes: { from: line.from, insert: state.lineBreak },
-                selection: EditorSelection.cursor(pos + state.lineBreak.length),
+                changes: { from: after ? line.from : pos, insert },
+                selection: EditorSelection.cursor(pos + insert.length),
                 scrollIntoView: true,
                 userEvent: 'input',
             })
