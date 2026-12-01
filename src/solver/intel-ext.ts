@@ -8,7 +8,7 @@ import {
     type CompletionContext,
     type CompletionResult,
 } from '@codemirror/autocomplete';
-import { linter, lintGutter, type Diagnostic } from '@codemirror/lint';
+import { linter, type Diagnostic } from '@codemirror/lint';
 import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import {
     EditorView,
@@ -21,6 +21,7 @@ import {
 import type { IntelCompletion, IntelSignature, LanguageIntel } from '../intel/types.ts';
 import { blankLiterals } from '../shared/source-text.ts';
 import { h } from './dom.ts';
+import { matchCompletion } from './completion-filter.ts';
 
 const toCompletion = (item: IntelCompletion): Completion => {
     const base = {
@@ -55,6 +56,39 @@ const toCompletion = (item: IntelCompletion): Completion => {
     }
     if (item.apply && item.apply.includes('${')) return snippetCompletion(item.apply, base);
     return { ...base, apply: item.apply };
+};
+
+type Entry = { item: IntelCompletion; completion: Completion };
+
+/**
+ * 거르기와 순서를 직접 정한 자동완성 결과. (completion-filter.ts: 앞부분·단어 조각이 맞는 것만)
+ * 같은 단어를 계속 치는 동안에는 엔진에 다시 묻지 않고 update로 다시 거릅니다.
+ */
+const rankedResult = (from: number, entries: Entry[], query: string): CompletionResult => {
+    const matched = new Map<Completion, readonly number[]>();
+    const ranked: { entry: Entry; score: number }[] = [];
+    for (const entry of entries) {
+        const m = matchCompletion(entry.item.label, query);
+        if (!m) continue;
+        matched.set(entry.completion, m.to > m.from ? [m.from, m.to] : []);
+        ranked.push({ entry, score: m.score + (entry.item.boost ?? 0) });
+    }
+    ranked.sort(
+        (a, b) =>
+            b.score - a.score ||
+            a.entry.item.label.length - b.entry.item.label.length ||
+            a.entry.item.label.localeCompare(b.entry.item.label)
+    );
+    return {
+        from,
+        options: ranked.map((r) => r.entry.completion),
+        filter: false,
+        getMatch: (completion) => matched.get(completion) ?? [],
+        update: (_current, start, _to, context) => {
+            const text = context.state.sliceDoc(start, context.pos);
+            return /^[\w$]*$/.test(text) ? rankedResult(start, entries, text) : null;
+        },
+    };
 };
 
 // ── 시그니처 힌트 ───────────────────────────────────────────────────
@@ -206,12 +240,11 @@ export const intelExtensions = (getIntel: () => LanguageIntel | null): Extension
                 if (!ctx.explicit && !triggered && (!word || word.to - word.from < 1)) return null;
                 const result = await intel.complete(code, ctx.pos, ctx.explicit);
                 if (!result || ctx.aborted || result.items.length === 0) return null;
-                return {
-                    from: result.from,
-                    options: result.items.map(toCompletion),
-                    // 같은 단어를 계속 입력하는 동안에는 다시 묻지 않고 걸러 냅니다.
-                    validFor: /^[\w$]*$/,
-                };
+                return rankedResult(
+                    result.from,
+                    result.items.map((item) => ({ item, completion: toCompletion(item) })),
+                    ctx.state.sliceDoc(result.from, ctx.pos)
+                );
             },
         ],
     }),
@@ -235,7 +268,6 @@ export const intelExtensions = (getIntel: () => LanguageIntel | null): Extension
         },
         { delay: 700 }
     ),
-    lintGutter(),
     hoverTooltip(async (view, pos): Promise<Tooltip | null> => {
         const intel = getIntel();
         if (!intel?.hover) return null;

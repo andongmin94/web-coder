@@ -1195,8 +1195,100 @@ textarea {
     font: 13px/1.5 var(--mono);
 }
 
+/* IntelliJ처럼 이름 왼쪽에 종류 배지, 오른쪽 끝에 타입. 긴 설명은 잘라서 창이 에디터 밖으로 밀려나지 않게 */
+/* CodeMirror가 목록(ul)에 최대 700px을 주므로 목록에 직접 겁니다. (창에 걸면 잘려 말줄임이 안 됨) */
+.cm-tooltip.cm-tooltip-autocomplete > ul {
+    max-width: min(480px, 92vw) !important;
+}
+
 .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+    display: flex;
+    align-items: center;
     padding: 2px 10px 2px 6px !important;
+}
+
+.cm-tooltip-autocomplete .cm-completionLabel {
+    flex-shrink: 0;
+}
+
+.cm-tooltip-autocomplete .cm-completionDetail {
+    min-width: 0;
+    margin-left: auto !important;
+    padding: 0 2px 0 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cm-tooltip-autocomplete .cm-completionIcon {
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    margin-right: 7px;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--wc-icon, #8a8f98);
+    color: #fff;
+    opacity: 1;
+    font: 700 10px/15px var(--ui);
+    text-align: center;
+}
+
+.cm-tooltip-autocomplete .cm-completionIcon::after {
+    content: 'k';
+}
+
+.cm-tooltip-autocomplete .cm-completionIcon-function,
+.cm-tooltip-autocomplete .cm-completionIcon-method {
+    --wc-icon: #c4456b;
+}
+.cm-tooltip-autocomplete .cm-completionIcon-function::after,
+.cm-tooltip-autocomplete .cm-completionIcon-method::after {
+    content: 'm';
+}
+
+.cm-tooltip-autocomplete .cm-completionIcon-variable {
+    --wc-icon: #3f8f5a;
+}
+.cm-tooltip-autocomplete .cm-completionIcon-variable::after {
+    content: 'v';
+}
+
+.cm-tooltip-autocomplete .cm-completionIcon-field,
+.cm-tooltip-autocomplete .cm-completionIcon-property {
+    --wc-icon: #8e5bb5;
+}
+.cm-tooltip-autocomplete .cm-completionIcon-field::after,
+.cm-tooltip-autocomplete .cm-completionIcon-property::after {
+    content: 'f';
+}
+
+.cm-tooltip-autocomplete .cm-completionIcon-class,
+.cm-tooltip-autocomplete .cm-completionIcon-type {
+    --wc-icon: #3b78d0;
+}
+.cm-tooltip-autocomplete .cm-completionIcon-class::after,
+.cm-tooltip-autocomplete .cm-completionIcon-type::after {
+    content: 'c';
+}
+
+.cm-tooltip-autocomplete .cm-completionIcon-namespace::after {
+    content: 'n';
+}
+
+.cm-tooltip-autocomplete .cm-completionIcon-constant {
+    --wc-icon: #c07f12;
+}
+.cm-tooltip-autocomplete .cm-completionIcon-constant::after {
+    content: 'e';
+}
+
+/* 코드 조각 (IntelliJ의 라이브 템플릿) */
+.cm-tooltip-autocomplete .cm-completionIcon-text {
+    --wc-icon: #1f8a8a;
+}
+.cm-tooltip-autocomplete .cm-completionIcon-text::after {
+    content: 't';
 }
 
 .cm-tooltip-autocomplete ul li[aria-selected] {

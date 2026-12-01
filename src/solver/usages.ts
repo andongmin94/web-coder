@@ -61,6 +61,10 @@ export const highlightUsages = [
         },
         { decorations: (v) => v.decorations }
     ),
-    // 테마의 선택 영역 색을 옅게 씁니다. (themes.ts가 .cm-selectionMatch와 같은 색을 줌)
-    EditorView.baseTheme({ '.cm-usage': { borderRadius: '2px' } }),
+    // 어느 테마에서나 글자를 가리지 않는 옅은 회청색 (IntelliJ의 사용처 강조와 비슷하게)
+    EditorView.baseTheme({
+        '.cm-usage': { borderRadius: '2px' },
+        '&light .cm-usage': { backgroundColor: 'rgba(90, 120, 170, 0.2)' },
+        '&dark .cm-usage': { backgroundColor: 'rgba(150, 175, 215, 0.22)' },
+    }),
 ];
