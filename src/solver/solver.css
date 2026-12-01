@@ -1185,7 +1185,8 @@ textarea {
     border: 1px solid var(--border) !important;
     border-radius: var(--radius-sm);
     background: var(--bg) !important;
-    color: var(--fg);
+    /* 어두운 에디터 테마면 CodeMirror가 글자를 흰색으로 둡니다. 창 배경은 작업 공간 밝기를 따르므로 글자도 맞춥니다. */
+    color: var(--fg) !important;
     box-shadow: var(--shadow);
     overflow: hidden;
 }
