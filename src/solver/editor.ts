@@ -22,6 +22,7 @@ import { BASE_KEYS, keymapExtension, vimWriteHandler, type KeymapName } from './
 import { indentGuides } from './indent-guides.ts';
 import { autoIndent } from './auto-indent.ts';
 import { highlightUsages } from './usages.ts';
+import { lineNumberMouseDown } from './line-select.ts';
 import { languageExtension } from './syntax.ts';
 import { formatContext } from './format.ts';
 import { searchBox } from './search-box.ts';
@@ -117,7 +118,8 @@ export class CodeEditor {
             doc,
             selection: cursor === undefined ? undefined : { anchor: Math.min(cursor, doc.length) },
             extensions: [
-                lineNumbers(),
+                // 줄 번호를 누르거나 끌면 줄 단위로 고름 (VS Code·IntelliJ)
+                lineNumbers({ domEventHandlers: { mousedown: lineNumberMouseDown } }),
                 highlightActiveLineGutter(),
                 highlightSpecialChars(),
                 history(),

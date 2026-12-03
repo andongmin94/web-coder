@@ -38,6 +38,7 @@ import { smartEnter } from './enter.ts';
 import { smartBackspace } from './backspace.ts';
 import { formatDocument } from './format.ts';
 import { openReplacePanel } from './search-box.ts';
+import { cursorsAtLineEnds } from './line-select.ts';
 import {
     gotoLine,
     searchKeymap,
@@ -122,12 +123,14 @@ const VSCODE_KEYS = [
     { key: 'Mod-h', run: openReplacePanel }, // 바꾸기
     { key: 'Mod-Alt-ArrowUp', run: addCursorVertically(false) },
     { key: 'Mod-Alt-ArrowDown', run: addCursorVertically(true) },
+    { key: 'Shift-Alt-i', run: cursorsAtLineEnds }, // 고른 줄마다 끝에 커서
 ];
 
 const INTELLIJ_KEYS = [
     { key: 'Mod-d', run: copyLineDown }, // 줄 복제
     { key: 'Mod-y', run: deleteLine }, // 줄 삭제 (다시 실행은 Ctrl+Shift+Z)
     { key: 'Mod-Shift-/', run: toggleBlockComment },
+    { key: 'Shift-Alt-g', run: cursorsAtLineEnds }, // 고른 줄마다 끝에 커서
     { key: 'Alt-j', run: selectNextOccurrence },
     { key: 'Mod-Alt-Shift-j', run: selectSelectionMatches },
     { key: 'Shift-Alt-ArrowUp', run: moveLineUp },
@@ -190,7 +193,7 @@ Vim.defineEx('write', 'w', (cm: { cm6: EditorView }) => {
 /** 모든 키맵에 공통: VS Code의 문서 서식 키 */
 const FORMAT_KEYS = keymap.of([{ key: 'Shift-Alt-f', run: formatDocument }]);
 
-/** 키맵과 그에 맞는 마우스 동작 (커서 추가, 세로 선택) */
+/** 키맵과 그에 맞는 마우스 동작 (커서 추가, 세로 선택. 가운데 버튼으로 끌어도 세로 선택) */
 export const keymapExtension = (name: KeymapName): Extension => [
     Prec.high(FORMAT_KEYS),
     keymapFor(name),
@@ -205,7 +208,9 @@ const keymapFor = (name: KeymapName): Extension =>
                 Prec.high(keymap.of(VISUAL_STUDIO_KEYS)),
                 // Visual Studio: Ctrl+Alt+클릭으로 커서 추가, Alt+끌기로 세로 선택
                 EditorView.clickAddsSelectionRange.of((e) => e.ctrlKey && e.altKey),
-                rectangularSelection({ eventFilter: (e) => e.altKey && !e.ctrlKey }),
+                rectangularSelection({
+                    eventFilter: (e) => (e.altKey && !e.ctrlKey) || e.button === 1,
+                }),
                 crosshairCursor({ key: 'Alt' }),
             ]
           : name === 'intellij'
@@ -213,12 +218,16 @@ const keymapFor = (name: KeymapName): Extension =>
                   Prec.high(keymap.of(INTELLIJ_KEYS)),
                   // IntelliJ: Alt+Shift+클릭으로 커서 추가, Alt+끌기로 세로 선택
                   EditorView.clickAddsSelectionRange.of((e) => e.altKey && e.shiftKey),
-                  rectangularSelection({ eventFilter: (e) => e.altKey && !e.shiftKey }),
+                  rectangularSelection({
+                      eventFilter: (e) => (e.altKey && !e.shiftKey) || e.button === 1,
+                  }),
                   crosshairCursor({ key: 'Alt' }),
               ]
             : [
                   Prec.high(keymap.of(VSCODE_KEYS)),
                   // VS Code: Alt+클릭으로 커서 추가, Shift+Alt+끌기로 세로 선택
                   EditorView.clickAddsSelectionRange.of((e) => e.altKey && !e.shiftKey),
-                  rectangularSelection({ eventFilter: (e) => e.altKey && e.shiftKey }),
+                  rectangularSelection({
+                      eventFilter: (e) => (e.altKey && e.shiftKey) || e.button === 1,
+                  }),
               ];

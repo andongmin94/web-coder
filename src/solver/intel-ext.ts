@@ -2,6 +2,7 @@
 import {
     autocompletion,
     insertBracket,
+    insertCompletionText,
     pickedCompletion,
     snippetCompletion,
     type Completion,
@@ -9,7 +10,7 @@ import {
     type CompletionResult,
 } from '@codemirror/autocomplete';
 import { linter, type Diagnostic } from '@codemirror/lint';
-import { StateEffect, StateField, type Extension } from '@codemirror/state';
+import { EditorSelection, StateEffect, StateField, type Extension } from '@codemirror/state';
 import {
     EditorView,
     hoverTooltip,
@@ -37,19 +38,20 @@ const toCompletion = (item: IntelCompletion): Completion => {
     if (call) {
         return {
             ...base,
+            // 커서가 여러 개면 모든 커서에 넣습니다. (insertCompletionText가 커서마다 같은 길이를 바꿈)
             apply: (view, completion, from, to) => {
                 view.dispatch({
-                    changes: { from, to, insert: call[1] },
-                    selection: { anchor: from + call[1].length },
+                    ...insertCompletionText(view.state, call[1], from, to),
                     annotations: pickedCompletion.of(completion),
                     userEvent: 'input.complete',
                 });
                 const bracket = insertBracket(view.state, '(');
                 view.dispatch(
-                    bracket ?? {
-                        ...view.state.replaceSelection('()'),
-                        selection: { anchor: view.state.selection.main.head + 1 },
-                    }
+                    bracket ??
+                        view.state.changeByRange((range) => ({
+                            changes: { from: range.head, insert: '()' },
+                            range: EditorSelection.cursor(range.head + 1),
+                        }))
                 );
             },
         };
