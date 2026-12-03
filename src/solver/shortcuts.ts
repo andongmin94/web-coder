@@ -16,6 +16,7 @@ const APP: ShortcutGroup = {
         s('제출', 'Mod-Shift-Enter'),
         s('문제 패널 접기·펴기', 'Mod-b'),
         s('코드 정렬', 'Shift-Alt-f'),
+        s('구글 AI에 물어보기 (고른 단어로)', 'Mod-Alt-g'),
         s('자동 완성 열기', 'Ctrl-Space'),
         s('자동 완성 고르기 (목록이 열려 있을 때)', 'Tab', 'Enter'),
     ],

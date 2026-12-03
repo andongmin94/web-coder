@@ -77,7 +77,13 @@ const renderSection = (section: ProblemData['sections'][number]) => {
 
 export const renderProblem = (container: HTMLElement, problem: ProblemData) => {
     const body = h('div', { class: 'problem-body' });
-    const sections = problem.sections;
+    // 예제 입력·출력은 오른쪽 예제 목록에 있으므로 본문에서는 뺍니다.
+    // (예제로 읽어 들이지 못한 칸, 예: 그림으로 된 예제는 그대로 둡니다)
+    const inTests = (id: string) => {
+        const n = /^sample(?:input|output)(\d+)$/.exec(id)?.[1];
+        return n !== undefined && problem.samples[Number(n) - 1] !== undefined;
+    };
+    const sections = problem.sections.filter((section) => !inTests(section.id));
     for (let i = 0; i < sections.length; i++) {
         const section = sections[i];
         const next = sections[i + 1];

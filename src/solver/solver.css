@@ -719,6 +719,28 @@ textarea {
     margin-left: auto;
 }
 
+/* 구글 검색 (web-search.ts) */
+.web-search {
+    flex: 0 1 200px;
+    min-width: 60px;
+}
+
+.web-search-input {
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--fg);
+    font: 13px var(--ui);
+}
+
+.web-search-input:focus {
+    outline: 2px solid var(--primary);
+    outline-offset: -1px;
+}
+
 /* 설정 창은 버튼 왼쪽 끝에 맞춰 결과 패널 쪽으로 펼칩니다. */
 .results-toolbar #settings {
     left: 0;
@@ -1759,4 +1781,30 @@ li[aria-selected] .cm-completionDetail {
 .lang-picker-results li.no-results {
     color: var(--fg-muted);
     cursor: default;
+}
+
+/* ── 구글 AI 모드 답 창 (ai-panel.ts): 열려 있는 동안 예제 목록 대신 보입니다 ── */
+#results-pane.ai-open > .results-head,
+#results-pane.ai-open > .compile-box,
+#results-pane.ai-open > .test-list {
+    display: none;
+}
+
+.ai-panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.ai-panel[hidden] {
+    display: none;
+}
+
+.ai-frame {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    border: 0;
+    background: #fff;
 }

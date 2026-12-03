@@ -210,11 +210,11 @@ const diffBlocks = (
     };
     return [
         h('div', { class: 'io' }, [
-            h('div', { class: 'io-label' }, [h('span', { class: 'io-title' }, '실제 출력')]),
+            h('div', { class: 'io-label' }, [h('span', { class: 'io-title' }, '내 출력')]),
             render(a, e),
         ]),
         h('div', { class: 'io' }, [
-            h('div', { class: 'io-label' }, [h('span', { class: 'io-title' }, '기대 출력')]),
+            h('div', { class: 'io-label' }, [h('span', { class: 'io-title' }, '출력')]),
             render(e, null),
         ]),
     ];
@@ -372,7 +372,7 @@ export const renderTest = (
                 () => callbacks.onCommitCustom(test.id)
             ),
             editable(
-                '기대 출력',
+                '출력',
                 test.expected,
                 '비우면 비교하지 않고 출력만 봅니다',
                 (v) => callbacks.onChangeCustom(test.id, { expected: v }),
@@ -396,9 +396,9 @@ export const renderTest = (
             );
         } else if (verdict !== 'cancelled') {
             if (test.kind === 'sample' && verdict !== 'pass')
-                body.append(plainBlock('기대 출력', test.expected));
+                body.append(plainBlock('출력', test.expected));
             body.append(
-                plainBlock(verdict === 'timeout' ? '실제 출력 (중단 전까지)' : '실제 출력', stdout)
+                plainBlock(verdict === 'timeout' ? '내 출력 (중단 전까지)' : '내 출력', stdout)
             );
         }
         if (stderr.trim())
@@ -461,7 +461,7 @@ export const renderTest = (
                 )
             );
     } else if (test.kind === 'sample') {
-        body.append(plainBlock('기대 출력', test.expected));
+        body.append(plainBlock('출력', test.expected));
     }
 
     // 카드 아래 동작: 이것만 실행 · 복제(예제) / 삭제(내 테스트)
@@ -475,7 +475,7 @@ export const renderTest = (
                       '테스트 복제',
                       () => callbacks.onDuplicate(test),
                       '',
-                      '이 예제의 입력과 기대 출력을 고칠 수 있는 내 테스트로 복사합니다'
+                      '이 예제의 입력과 출력을 고칠 수 있는 내 테스트로 복사합니다'
                   )
                 : link(
                       '이 테스트 삭제',

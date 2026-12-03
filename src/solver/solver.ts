@@ -34,6 +34,8 @@ import { createSubmitFlow } from './submit-flow.ts';
 import { templateCursor } from './template-cursor.ts';
 import { setupTemplates, templateFor } from './templates.ts';
 import { showToast } from './toast.ts';
+import { searchQuery, searchUrl } from './web-search.ts';
+import { allowGoogleFrame, createAiPanel } from './ai-panel.ts';
 
 // ── 임베드 위치 확인 ─────────────────────────────────────────────
 const parentOrigin = location.ancestorOrigins?.[0];
@@ -55,7 +57,7 @@ const state = createState();
 
 const editor = new CodeEditor(els.editor, {
     onChange: () => store.scheduleSave(),
-    onRun: () => void runner.runTests(),
+    onRun: () => runTests(),
     onSubmit: () => submitFlow.requestSubmit(),
     onNotice: (message) => showToast(message, 'error'),
 });
@@ -227,7 +229,7 @@ els.codeOpenSelect.addEventListener(
     'change',
     () => (state.codeOpenValue = els.codeOpenSelect.value)
 );
-els.runButton.addEventListener('click', () => void runner.runTests());
+els.runButton.addEventListener('click', () => runTests());
 els.stopButton.addEventListener('click', runner.stopTests);
 els.closeButton.addEventListener('click', restore);
 els.addTestButton.addEventListener('click', results.addTest);
@@ -277,6 +279,15 @@ document.addEventListener('keydown', (e) => {
         problemPane.toggleProblem();
         return;
     }
+    // Ctrl+Alt+G: 고른 단어(없으면 커서의 단어)로 구글 AI 검색 칸을 채우고 그리로
+    if ((IS_MAC ? e.metaKey : e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyG') {
+        e.preventDefault();
+        const word = editor.selectedWord();
+        if (word) els.webSearchInput.value = word;
+        els.webSearchInput.focus();
+        els.webSearchInput.select();
+        return;
+    }
     // 에디터 밖에 포커스가 있어도 단축키가 동작하게 합니다. (에디터 안에서는 에디터가 처리)
     if (
         e.key === 'Enter' &&
@@ -285,9 +296,35 @@ document.addEventListener('keydown', (e) => {
     ) {
         e.preventDefault();
         if (e.shiftKey) submitFlow.requestSubmit();
-        else void runner.runTests();
+        else runTests();
     }
 });
+// 구글 AI 모드: 검색 칸에 친 질문의 답을 결과 패널 안에서 봅니다. (web-search.ts, ai-panel.ts)
+void allowGoogleFrame();
+const aiPanel = createAiPanel(els.resultsPane);
+/** 예제 실행: AI 답 창이 열려 있으면 닫고 결과를 보여 줍니다. */
+function runTests() {
+    aiPanel.close();
+    void runner.runTests();
+}
+els.webSearchForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const query = searchQuery(els.webSearchInput.value);
+    if (query) aiPanel.open(searchUrl(query));
+});
+// 검색 칸을 비우면(칸 안의 ✕) 답 창을 닫고 예제 목록으로
+els.webSearchInput.addEventListener('input', () => {
+    if (!els.webSearchInput.value) aiPanel.close();
+});
+els.webSearchInput.addEventListener('keydown', (e) => {
+    // Esc: 검색 칸을 비우고 답 창을 닫은 뒤 에디터로 돌아갑니다.
+    if (e.key === 'Escape') {
+        els.webSearchInput.value = '';
+        aiPanel.close();
+        editor.focus();
+    }
+});
+
 window.addEventListener('beforeunload', store.saveCodeNow);
 
 void storage.getPrefs().then((prefs) => {

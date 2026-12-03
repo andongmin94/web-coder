@@ -65,6 +65,13 @@ const manifest = {
             js: ['content-problem.js'],
             run_at: 'document_idle',
         },
+        {
+            // 결과 패널 안의 구글 AI 모드에서 필요 없는 화면을 가립니다. (웹 코더 안에 뜬 프레임에서만 동작)
+            matches: ['https://www.google.com/search*'],
+            js: ['content-google.js'],
+            run_at: 'document_start',
+            all_frames: true,
+        },
     ],
     web_accessible_resources: [
         {
@@ -79,7 +86,9 @@ const manifest = {
         pages: ['sandbox.html'],
     },
     // unlimitedStorage: 문제·코드·큰 내 테스트를 저장하다 10MB 한도에 걸려 저장이 조용히 실패하지 않게
-    permissions: ['storage', 'unlimitedStorage'],
+    permissions: ['storage', 'unlimitedStorage', 'declarativeNetRequestWithHostAccess'],
+    // 구글 AI 모드 답을 결과 패널 안에 띄우려고, 이 확장이 띄우는 구글 프레임만 막는 헤더를 지웁니다. (ai-panel.ts)
+    host_permissions: ['https://www.google.com/*'],
     content_security_policy: {
         extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
         sandbox:
@@ -138,6 +147,7 @@ const entries: esbuild.BuildOptions[] = [
     { entryPoints: { 'content-main': 'src/content/boj-main.ts' } },
     { entryPoints: { 'content-problem': 'src/content/problem-page.ts' } },
     { entryPoints: { 'content-links': 'src/content/links.ts' } },
+    { entryPoints: { 'content-google': 'src/content/google-frame.ts' } },
     { entryPoints: { solver: 'src/solver/solver.ts' } },
     { entryPoints: { 'runner-worker': 'src/runner/worker.ts' } },
     { entryPoints: { sandbox: 'src/sandbox/sandbox.ts' }, plugins: [workerSourcePlugin] },

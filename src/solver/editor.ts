@@ -182,6 +182,18 @@ export class CodeEditor {
         this.view.focus();
     }
 
+    /** 고른 글자(한 줄, 짧은 것만), 없으면 커서가 놓인 단어. 검색어를 미리 채울 때 씁니다. */
+    selectedWord() {
+        const { state } = this.view;
+        const range = state.selection.main;
+        if (!range.empty) {
+            const text = state.sliceDoc(range.from, range.to);
+            return text.includes('\n') || text.length > 100 ? '' : text;
+        }
+        const word = state.wordAt(range.head);
+        return word ? state.sliceDoc(word.from, word.to) : '';
+    }
+
     /** 내용을 통째로 바꿉니다. 일반 편집처럼 되돌리기(Ctrl+Z)로 돌아갈 수 있고 커서는 같은 줄 근처에 둡니다. */
     replaceAll(code: string) {
         const { state } = this.view;
