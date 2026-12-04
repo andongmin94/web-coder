@@ -34,6 +34,9 @@ const hex = (value) => {
     return `#${v}`;
 };
 
+/** 값이 있을 때만 { key: value } */
+const optional = (key, value) => (value ? { [key]: value } : {});
+
 const rgb = (color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
 /** a에 b를 ratio만큼 섞습니다. (테마가 값을 주지 않은 강조색을 만들 때) */
 const mix = (a, b, ratio) => {
@@ -157,6 +160,14 @@ const jetbrainsPalette = (scheme, bases) => {
         return undefined;
     };
     const background = chain.map((s) => s.attributes.TEXT?.background).find(Boolean);
+    /** 속성(MATCHED_BRACE_ATTRIBUTES 등)의 배경색 */
+    const attributeBackground = (key) => {
+        for (const s of chain) {
+            const attr = s.attributes[key];
+            if (attr) return hex(attr.background);
+        }
+        return undefined;
+    };
 
     const bg = hex(background) ?? '#ffffff';
     const fg = foreground('TEXT') ?? (isDark(bg) ? '#bbbbbb' : '#000000');
@@ -169,8 +180,10 @@ const jetbrainsPalette = (scheme, bases) => {
         bg,
         fg,
         gutter: color('LINE_NUMBERS_COLOR') ?? mix(bg, fg, 0.45),
+        ...optional('gutterActive', color('LINE_NUMBER_ON_CARET_ROW_COLOR')),
         ...(gutterBg && gutterBg !== bg ? { gutterBg } : {}),
         activeLine: color('CARET_ROW_COLOR') ?? mix(bg, fg, 0.06),
+        ...optional('bracket', attributeBackground('MATCHED_BRACE_ATTRIBUTES')),
         selection: readableSelection(bg, color('SELECTION_BACKGROUND') ?? mix(bg, fg, 0.25)),
         cursor: color('CARET_COLOR') ?? fg,
         keyword,
@@ -248,7 +261,8 @@ const SCOPES = {
     meta: ['meta.preprocessor', 'entity.name.function.preprocessor', 'keyword.control.directive'],
 };
 
-const vscodePalette = (theme, uiDark) => {
+const vscodePalette = (theme, uiTheme) => {
+    const uiDark = /dark|black/.test(uiTheme);
     const scopes = new Map();
     let defaultForeground;
     for (const token of theme.tokenColors) {
@@ -269,13 +283,35 @@ const vscodePalette = (theme, uiDark) => {
     const keyword = pick('keyword') ?? fg;
     const control = pick('control');
     const gutterBg = color('editorGutter.background');
+    // VS Code의 기본값 (src/vs/editor/common/core/editorColorRegistry.ts). 고대비 테마는 따로
+    const byKind = (dark, light, hcDark, hcLight) =>
+        uiTheme === 'hc-black' ? hcDark : uiTheme === 'hc-light' ? hcLight : uiDark ? dark : light;
+    // 현재 줄: 배경이 없거나 테마가 테두리를 정했으면 2px 테두리를 그립니다. (VS Code와 같음)
+    const lineBg = color('editor.lineHighlightBackground');
+    const lineBorder =
+        !lineBg || theme.colors['editor.lineHighlightBorder']
+            ? (color('editor.lineHighlightBorder') ??
+              byKind('#282828', '#eeeeee', '#f38518', '#0f4a85'))
+            : undefined;
     return {
         bg,
         fg,
         // 테마가 정하지 않은 값은 VS Code의 기본값입니다.
         gutter: color('editorLineNumber.foreground') ?? (uiDark ? '#858585' : '#237893'),
+        gutterActive:
+            color('editorLineNumber.activeForeground') ??
+            byKind('#c6c6c6', '#0b216f', '#f38518', '#006bbd'),
         ...(gutterBg && gutterBg !== bg ? { gutterBg } : {}),
-        activeLine: color('editor.lineHighlightBackground') ?? mix(bg, fg, 0.06),
+        // VS Code는 현재 줄을 줄 번호 칸까지 칠하지 않습니다. (editor.renderLineHighlight 기본값 "line")
+        gutterHighlight: false,
+        activeLine: lineBg ?? '#00000000',
+        ...optional('activeLineBorder', lineBorder),
+        bracket:
+            color('editorBracketMatch.background') ??
+            byKind('#0064001a', '#0064001a', '#0064001a', '#00000000'),
+        bracketBorder:
+            color('editorBracketMatch.border') ??
+            byKind('#888888', '#b9b9b9', '#6fc3df', '#0f4a85'),
         selection: readableSelection(
             bg,
             color('editor.selectionBackground') ?? (uiDark ? '#264f78' : '#add6ff')
@@ -346,7 +382,7 @@ const collectVscode = (extensions) => {
                 .replace(/\s*\((default|기본)[^)]*\)\s*$/i, '')
                 .replace(/^Default\s+/, '');
             const theme = loadVscodeTheme(join(dir, entry.path));
-            add('VS Code', name, vscodePalette(theme, /dark|black/.test(entry.uiTheme)));
+            add('VS Code', name, vscodePalette(theme, entry.uiTheme));
         }
     }
 };
@@ -374,6 +410,16 @@ const collectJetbrains = (idea, rider) => {
     }
 
     const pack = join(rider, 'plugins/rider-theme-pack/lib/rider-theme-pack.jar');
+    if (!existsSync(pack)) {
+        // Rider가 없으면 전에 뽑아 둔 Rider · ReSharper, Visual Studio 테마를 그대로 둡니다.
+        console.warn(
+            'Rider가 없어 Rider · ReSharper, Visual Studio 테마는 전에 뽑은 값을 그대로 둡니다.'
+        );
+        themes.push(
+            ...previousThemes().filter((t) => t.group !== 'VS Code' && t.group !== 'JetBrains')
+        );
+        return;
+    }
     for (const file of [
         'RiderLight',
         'RiderDark',
@@ -395,14 +441,21 @@ const collectJetbrains = (idea, rider) => {
     }
 };
 
+/** 지금 theme-data.ts에 들어 있는 테마 */
+const previousThemes = () => {
+    const file = join(ROOT, 'src/solver/theme-data.ts');
+    if (!existsSync(file)) return [];
+    const text = readFileSync(file, 'utf8');
+    const list = text.slice(text.indexOf('= [') + 2, text.lastIndexOf(']') + 1);
+    return Function(`return ${list}`)();
+};
+
 const vscode = findVscodeExtensions();
 const idea = arg('idea') ?? join(PROGRAMS, 'IntelliJ IDEA Ultimate');
 const rider = arg('rider') ?? join(PROGRAMS, 'Rider');
 const missing = [
     !vscode && 'VS Code (--vscode)',
     !existsSync(join(idea, 'lib/intellij.platform.resources.jar')) && 'IntelliJ IDEA (--idea)',
-    !existsSync(join(rider, 'plugins/rider-theme-pack/lib/rider-theme-pack.jar')) &&
-        'Rider (--rider)',
 ].filter(Boolean);
 if (missing.length) {
     console.error(`테마를 읽을 설치 폴더를 찾지 못했습니다: ${missing.join(', ')}`);
@@ -424,7 +477,10 @@ const body = themes
             `    {\n        id: '${theme.id}',\n        name: '${theme.name}',\n` +
             `        group: '${theme.group}',\n        dark: ${theme.dark},\n` +
             `        palette: {\n${Object.entries(theme.palette)
-                .map(([key, value]) => `            ${key}: '${value}',`)
+                .map(
+                    ([key, value]) =>
+                        `            ${key}: ${typeof value === 'string' ? `'${value}'` : value},`
+                )
                 .join('\n')}\n        },\n    },`
     )
     .join('\n');

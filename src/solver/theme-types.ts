@@ -5,9 +5,19 @@ export type Palette = {
     fg: string;
     /** 줄 번호 */
     gutter: string;
+    /** 커서가 있는 줄의 줄 번호 (없으면 fg) */
+    gutterActive?: string;
     /** 줄 번호 영역 배경 (없으면 bg) */
     gutterBg?: string;
+    /** 현재 줄 색을 줄 번호 칸까지 칠하는지 (JetBrains: 칠함, VS Code: 안 칠함. 없으면 칠함) */
+    gutterHighlight?: boolean;
+    /** 현재 줄 배경 (투명할 수 있음) */
     activeLine: string;
+    /** 현재 줄 2px 테두리 (VS Code의 editor.lineHighlightBorder) */
+    activeLineBorder?: string;
+    /** 짝 괄호 배경과 테두리 (없으면 선택 색과 줄 번호 색 테두리) */
+    bracket?: string;
+    bracketBorder?: string;
     selection: string;
     cursor: string;
     keyword: string;

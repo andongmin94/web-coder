@@ -6,7 +6,9 @@
 //   tools/themes/extract.mjs로 뽑은 것 (theme-data.ts). Visual Studio는 JetBrains가 Rider에
 //   넣어 둔 "Visual Studio Dark/Light" 색 구성입니다.
 // - One Dark: CodeMirror 공식 패키지(@codemirror/theme-one-dark)
-// - GitHub, Dracula, Nord: 각 테마의 공개 색상표를 옮긴 것 (원본 파일과 대조하지 않음)
+// - GitHub, Dracula, Nord: 각 테마의 VS Code 확장 원본과 대조한 값
+//   (primer/github-vscode-theme 6.4.1의 Light/Dark Default, dracula/visual-studio-code의 src/dracula.yml,
+//   nordtheme/visual-studio-code의 themes/nord-color-theme.json). 원본이 정하지 않은 값은 VS Code 기본값
 import { HighlightStyle, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
@@ -26,18 +28,22 @@ const MANUAL_THEMES: ThemeDefinition[] = [
         dark: false,
         palette: {
             bg: '#ffffff',
-            fg: '#24292f',
+            fg: '#1f2328',
             gutter: '#8c959f',
-            activeLine: '#f6f8fa',
-            selection: '#b6e3ff',
-            cursor: '#24292f',
+            gutterActive: '#1f2328',
+            gutterHighlight: false,
+            activeLine: '#eaeef280',
+            selection: '#add6ff',
+            cursor: '#0969da',
+            bracket: '#4ac26b40',
+            bracketBorder: '#4ac26b99',
             keyword: '#cf222e',
             string: '#0a3069',
             number: '#0550ae',
             comment: '#6e7781',
             function: '#8250df',
             type: '#953800',
-            variable: '#24292f',
+            variable: '#1f2328',
             constant: '#0550ae',
             meta: '#cf222e',
         },
@@ -49,18 +55,22 @@ const MANUAL_THEMES: ThemeDefinition[] = [
         dark: true,
         palette: {
             bg: '#0d1117',
-            fg: '#c9d1d9',
+            fg: '#e6edf3',
             gutter: '#6e7681',
-            activeLine: '#161b22',
+            gutterActive: '#e6edf3',
+            gutterHighlight: false,
+            activeLine: '#6e76811a',
             selection: '#264f78',
-            cursor: '#c9d1d9',
+            cursor: '#2f81f7',
+            bracket: '#3fb95040',
+            bracketBorder: '#3fb95099',
             keyword: '#ff7b72',
             string: '#a5d6ff',
             number: '#79c0ff',
             comment: '#8b949e',
             function: '#d2a8ff',
             type: '#ffa657',
-            variable: '#c9d1d9',
+            variable: '#e6edf3',
             constant: '#79c0ff',
             meta: '#ff7b72',
         },
@@ -74,9 +84,14 @@ const MANUAL_THEMES: ThemeDefinition[] = [
             bg: '#282a36',
             fg: '#f8f8f2',
             gutter: '#6272a4',
-            activeLine: '#343746',
+            gutterActive: '#c6c6c6',
+            gutterHighlight: false,
+            activeLine: '#00000000',
+            activeLineBorder: '#44475a',
             selection: '#44475a',
-            cursor: '#f8f8f2',
+            cursor: '#aeafad',
+            bracket: '#0064001a',
+            bracketBorder: '#888888',
             keyword: '#ff79c6',
             string: '#f1fa8c',
             number: '#bd93f9',
@@ -97,9 +112,14 @@ const MANUAL_THEMES: ThemeDefinition[] = [
             bg: '#2e3440',
             fg: '#d8dee9',
             gutter: '#4c566a',
+            gutterActive: '#d8dee9',
+            gutterHighlight: false,
             activeLine: '#3b4252',
-            selection: '#434c5e',
+            activeLineBorder: '#3b4252',
+            selection: '#434c5ecc',
             cursor: '#d8dee9',
+            bracket: '#2e344000',
+            bracketBorder: '#88c0d0',
             keyword: '#81a1c1',
             string: '#a3be8c',
             number: '#b48ead',
@@ -107,7 +127,7 @@ const MANUAL_THEMES: ThemeDefinition[] = [
             function: '#88c0d0',
             type: '#8fbcbb',
             variable: '#d8dee9',
-            constant: '#b48ead',
+            constant: '#d8dee9',
             meta: '#5e81ac',
         },
     },
@@ -167,21 +187,34 @@ const themeOf = (p: Palette, dark: boolean): Extension => [
             '.cm-cursor, .cm-dropCursor': { borderLeftColor: p.cursor },
             '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
                 { backgroundColor: p.selection },
-            '.cm-activeLine': { backgroundColor: p.activeLine },
+            '.cm-activeLine': {
+                backgroundColor: p.activeLine,
+                // VS Code의 현재 줄 테두리 (2px, 줄 높이를 바꾸지 않도록 안쪽 그림자로)
+                ...(p.activeLineBorder
+                    ? { boxShadow: `inset 0 0 0 2px ${p.activeLineBorder}` }
+                    : {}),
+            },
             '.cm-gutters': {
                 backgroundColor: p.gutterBg ?? p.bg,
                 color: p.gutter,
                 border: 'none',
             },
-            '.cm-activeLineGutter': { backgroundColor: p.activeLine, color: p.fg },
+            '.cm-activeLineGutter': {
+                backgroundColor: p.gutterHighlight === false ? 'transparent' : p.activeLine,
+                color: p.gutterActive ?? p.fg,
+            },
             '.cm-foldPlaceholder': {
                 backgroundColor: 'transparent',
                 border: 'none',
                 color: p.comment,
             },
             '&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket': {
-                backgroundColor: p.selection,
-                outline: `1px solid ${p.gutter}`,
+                backgroundColor: p.bracket ?? p.selection,
+                outline: p.bracketBorder
+                    ? `1px solid ${p.bracketBorder}`
+                    : p.bracket
+                      ? 'none'
+                      : `1px solid ${p.gutter}`,
             },
             '.cm-selectionMatch': { backgroundColor: alpha(p.selection, '99') },
             '.cm-searchMatch': { backgroundColor: alpha(p.constant, '55') },

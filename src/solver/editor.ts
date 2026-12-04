@@ -37,7 +37,9 @@ const activeLineYieldsToSelection: Extension = [
         state.selection.ranges.some((r) => !r.empty) ? { class: 'cm-has-selection' } : {}
     ),
     // 테마의 .cm-activeLine보다 우선하도록 클래스를 하나 더 붙인 선택자
-    EditorView.theme({ '&.cm-has-selection .cm-activeLine': { backgroundColor: 'transparent' } }),
+    EditorView.theme({
+        '&.cm-has-selection .cm-activeLine': { backgroundColor: 'transparent', boxShadow: 'none' },
+    }),
 ];
 
 export type EditorHandlers = {
