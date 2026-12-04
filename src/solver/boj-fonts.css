@@ -44,3 +44,12 @@
     font-display: swap;
     src: url('./fonts/noto-sans-kr.woff2') format('woff2');
 }
+
+/* 에디터 기본 글꼴: IntelliJ 기본 글꼴인 JetBrains Mono (영문·숫자·기호, 굵기 가변). 한글은 다음 글꼴로 */
+@font-face {
+    font-family: 'JetBrains Mono';
+    font-style: normal;
+    font-weight: 100 800;
+    font-display: swap;
+    src: url('./fonts/jetbrains-mono.woff2') format('woff2');
+}

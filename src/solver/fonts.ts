@@ -2,11 +2,12 @@
 // 글꼴 파일을 받지 않고, CSS font-family로 설치된(로컬) 글꼴을 그대로 씁니다.
 
 /**
- * 에디터 기본 글꼴 목록. 고른 글꼴이 없을 때 이 순서로 씁니다. (Consolas가 기본)
- * Consolas에는 한글이 없어서, 한글은 다음 글꼴(D2Coding 등)이나 시스템 글꼴로 나옵니다.
+ * 에디터 기본 글꼴 목록. 고른 글꼴이 없을 때 이 순서로 씁니다.
+ * 기본은 확장에 넣어 둔 JetBrains Mono(IntelliJ 기본 글꼴, boj-fonts.css)입니다. 영문·숫자·기호만 있어서
+ * 한글은 다음 글꼴(D2Coding 등)이나 시스템 글꼴로 나옵니다.
  */
 const DEFAULT_MONO =
-    "Consolas, 'D2Coding', 'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace";
+    "'JetBrains Mono', Consolas, 'D2Coding', 'Cascadia Code', ui-monospace, monospace";
 
 /** 많이 쓰는 코딩 글꼴. 설치된 것만 목록에 보여 줍니다. */
 const CODING_FONTS = [
@@ -60,9 +61,8 @@ let installed: string[] | null = null;
 /** 이 PC에 설치된 코딩 글꼴 (한 번만 확인) */
 export const installedCodingFonts = () => (installed ??= CODING_FONTS.filter(isFontInstalled));
 
-/** 기본 목록에서 이 PC에 있어 실제로 쓰이는 글꼴 이름 (없으면 null = 브라우저 기본 고정폭) */
-export const defaultFontInUse = () =>
-    ['Consolas', 'D2Coding', 'JetBrains Mono', 'Cascadia Code'].find(isFontInstalled) ?? null;
+/** 기본 글꼴 이름 (확장에 넣어 두었으므로 항상 있음) */
+export const defaultFontInUse = () => 'JetBrains Mono';
 
 type LocalFontData = { family: string };
 type QueryLocalFonts = () => Promise<LocalFontData[]>;

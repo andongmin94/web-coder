@@ -17,6 +17,8 @@ Open Sans (일반·기울임)                               SIL Open Font Licens
 Noto Sans KR                                        SIL Open Font License 1.1                  NotoSansKR-OFL.txt
   소스: https://github.com/google/fonts/tree/b38c5c93af322c45f633e17ac440ec1e6c94d489/ofl/notosanskr
   두 글꼴은 원본 가변 TTF의 전체 글리프를 보존해 WOFF2로 압축했습니다.
+JetBrains Mono (에디터 기본 글꼴)                     SIL Open Font License 1.1                  JetBrainsMono-OFL.txt
+  소스: https://github.com/JetBrains/JetBrainsMono (npm @fontsource-variable/jetbrains-mono 5.2.8의 라틴 가변 WOFF2)
 
 LLVM-LICENSE.txt: https://github.com/llvm/llvm-project/blob/main/LICENSE.TXT
 OpenJDK-LICENSE.txt: https://github.com/openjdk/jdk25u/blob/master/LICENSE

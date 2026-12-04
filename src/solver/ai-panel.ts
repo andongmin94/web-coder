@@ -43,28 +43,51 @@ export const allowGoogleFrame = async () => {
 };
 
 /**
- * 결과 패널 안의 AI 답 창. 열려 있는 동안 예제 목록 대신 보입니다.
- * 닫기: 검색 칸을 비우거나(✕·Esc), 예제를 실행하면 닫힙니다.
+ * 결과 패널 안의 AI 답 창. 보이는 동안 예제 목록 대신 나옵니다.
+ * - 답 창 위의 "‹ 예제"로 예제 목록에, 예제 목록 위의 "AI 답 ›"로 다시 답 창에 갑니다. (답은 그대로 둠)
+ * - 예제를 실행하면 예제 목록으로 돌아가고, 검색 칸을 비우면(✕·Esc) 답을 버립니다.
  */
-export const createAiPanel = (pane: HTMLElement) => {
+export const createAiPanel = (pane: HTMLElement, resultsHead: HTMLElement) => {
     const frame = h('iframe', {
         class: 'ai-frame',
         title: '구글 AI 모드',
         referrerpolicy: 'no-referrer',
         allow: 'clipboard-write',
     });
-    const panel = h('div', { class: 'ai-panel', hidden: true }, frame);
+    const backButton = h(
+        'button',
+        { class: 'link-button nav-link nav-back', type: 'button' },
+        '예제'
+    );
+    const bar = h('div', { class: 'ai-bar' }, [backButton]);
+    const panel = h('div', { class: 'ai-panel', hidden: true }, [bar, frame]);
     pane.append(panel);
+    const showButton = h(
+        'button',
+        { class: 'link-button nav-link nav-forward ai-show', type: 'button', hidden: true },
+        'AI 답'
+    );
+    resultsHead.prepend(showButton);
+
+    const setVisible = (visible: boolean) => {
+        panel.hidden = !visible;
+        pane.classList.toggle('ai-open', visible);
+        showButton.hidden = visible || !frame.getAttribute('src');
+    };
+    backButton.addEventListener('click', () => setVisible(false));
+    showButton.addEventListener('click', () => setVisible(true));
 
     return {
         open(url: string) {
             frame.src = url;
-            panel.hidden = false;
-            pane.classList.add('ai-open');
+            setVisible(true);
         },
+        /** 예제 목록으로 (답은 남겨 두어 "AI 답 ›"으로 다시 볼 수 있음) */
+        hide: () => setVisible(false),
+        /** 답을 버리고 예제 목록으로 */
         close() {
-            panel.hidden = true;
-            pane.classList.remove('ai-open');
+            frame.removeAttribute('src');
+            setVisible(false);
         },
     };
 };

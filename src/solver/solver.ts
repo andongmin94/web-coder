@@ -36,6 +36,7 @@ import { setupTemplates, templateFor } from './templates.ts';
 import { showToast } from './toast.ts';
 import { searchQuery, searchUrl } from './web-search.ts';
 import { allowGoogleFrame, createAiPanel } from './ai-panel.ts';
+import { createResultsCollapse } from './results-collapse.ts';
 
 // ── 임베드 위치 확인 ─────────────────────────────────────────────
 const parentOrigin = location.ancestorOrigins?.[0];
@@ -284,6 +285,7 @@ document.addEventListener('keydown', (e) => {
         e.preventDefault();
         const word = editor.selectedWord();
         if (word) els.webSearchInput.value = word;
+        resultsCollapse.expand();
         els.webSearchInput.focus();
         els.webSearchInput.select();
         return;
@@ -301,16 +303,20 @@ document.addEventListener('keydown', (e) => {
 });
 // 구글 AI 모드: 검색 칸에 친 질문의 답을 결과 패널 안에서 봅니다. (web-search.ts, ai-panel.ts)
 void allowGoogleFrame();
-const aiPanel = createAiPanel(els.resultsPane);
-/** 예제 실행: AI 답 창이 열려 있으면 닫고 결과를 보여 줍니다. */
+const aiPanel = createAiPanel(els.resultsPane, els.resultsHead);
+const resultsCollapse = createResultsCollapse(els, editor);
+/** 예제 실행: AI 답 창이 보이면 예제 목록으로 돌아가 결과를 보여 줍니다. (답은 "AI 답 ›"으로 다시 볼 수 있음) */
 function runTests() {
-    aiPanel.close();
+    aiPanel.hide();
+    resultsCollapse.expand();
     void runner.runTests();
 }
 els.webSearchForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const query = searchQuery(els.webSearchInput.value);
-    if (query) aiPanel.open(searchUrl(query));
+    if (!query) return;
+    resultsCollapse.expand();
+    aiPanel.open(searchUrl(query));
 });
 // 검색 칸을 비우면(칸 안의 ✕) 답 창을 닫고 예제 목록으로
 els.webSearchInput.addEventListener('input', () => {
@@ -330,6 +336,7 @@ window.addEventListener('beforeunload', store.saveCodeNow);
 void storage.getPrefs().then((prefs) => {
     setupSplit(prefs);
     problemPane.setProblemCollapsed(prefs.problemCollapsed === true);
+    resultsCollapse.set(prefs.resultsCollapsed === true);
 });
 results.renderStatus();
 

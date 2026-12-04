@@ -18,6 +18,8 @@ export type Prefs = {
     editorFont?: string;
     /** 문제 패널을 접어 두었는지 */
     problemCollapsed?: boolean;
+    /** 예제(결과) 패널을 접어 두었는지 */
+    resultsCollapsed?: boolean;
     /** 작업 공간 밝기 (없으면 시스템 설정) */
     appearance?: 'light' | 'dark';
 };

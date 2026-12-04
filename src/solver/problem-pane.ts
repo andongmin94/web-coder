@@ -45,8 +45,6 @@ export const createProblemPane = (deps: {
 
     const setProblemCollapsed = (collapsed: boolean) => {
         document.documentElement.classList.toggle('problem-collapsed', collapsed);
-        els.toggleProblemButton.setAttribute('aria-pressed', String(collapsed));
-        els.toggleProblemButton.title = collapsed ? '문제 펼치기 (Ctrl+B)' : '문제 접기 (Ctrl+B)';
         editor.refresh();
     };
     const toggleProblem = () => {
@@ -54,7 +52,5 @@ export const createProblemPane = (deps: {
         setProblemCollapsed(collapsed);
         void storage.updatePrefs({ problemCollapsed: collapsed });
     };
-    els.toggleProblemButton.addEventListener('click', toggleProblem);
-
     return { renderHeader, applyProblem, showMissing, setProblemCollapsed, toggleProblem };
 };

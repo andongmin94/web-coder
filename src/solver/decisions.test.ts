@@ -61,9 +61,10 @@ const base = {
     hasCustomTests: false,
 };
 
-test('제출 경고: 실행 안 함, 컴파일 에러, 실패 개수', () => {
-    assert.match(submitWarning({ ...base, source: 'changed' })!, /아직 예제를 실행하지/);
-    assert.match(submitWarning({ ...base, languageId: '28' })!, /아직 예제를 실행하지/);
+test('제출 경고: 실행 안 한 코드는 묻지 않고, 컴파일 에러·실패 개수는 묻는다', () => {
+    assert.equal(submitWarning({ ...base, source: 'changed' }), null);
+    assert.equal(submitWarning({ ...base, languageId: '28' }), null);
+    assert.equal(submitWarning({ ...base, lastRun: null }), null);
     assert.match(
         submitWarning({ ...base, lastRun: { ...base.lastRun, compileError: true } })!,
         /컴파일 에러/

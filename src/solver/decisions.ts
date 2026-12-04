@@ -59,8 +59,9 @@ export const submitWarning = (opts: {
     const { lastRun } = opts;
     // 함수만 제출하는 문제는 로컬에서 컴파일·실행할 수 없으니 묻지 않습니다.
     if (opts.functionOnly) return null;
+    // 지금 코드로 실행해 보지 않았으면 묻지 않고 바로 제출합니다. (실행해서 문제가 보였을 때만 묻기)
     if (!lastRun || lastRun.source !== opts.source || lastRun.languageId !== opts.languageId)
-        return '지금 코드로 아직 예제를 실행하지 않았습니다.';
+        return null;
     if (lastRun.compileError) return '컴파일 에러가 있는 코드입니다.';
     // 실행한 뒤 기대 출력을 고쳤을 수 있으므로 지금 기준으로 다시 판정한 것을 씁니다.
     const verdicts = opts.currentVerdicts ?? lastRun.verdicts;

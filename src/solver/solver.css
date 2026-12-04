@@ -29,7 +29,7 @@
         'Noto Sans CJK KR', 'Noto Sans KR', '나눔바른고딕', '나눔고딕', '맑은고딕',
         'Helvetica Neue', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol';
-    --mono: 'D2Coding', 'JetBrains Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
+    --mono: 'JetBrains Mono', 'D2Coding', 'Cascadia Code', Consolas, ui-monospace, monospace;
     /* 예제·출력 칸은 백준 예제(pre.sampledata)와 같은 글꼴 */
     --sample-mono: Menlo, Monaco, 'Source Code Pro', Consolas, monospace;
     --boj-text: #333333;
@@ -715,8 +715,21 @@ textarea {
     flex: 0 1 180px;
 }
 
-.results-toolbar .btn-toggle-problem {
+.results-toolbar .btn-toggle-results {
     margin-left: auto;
+}
+
+/* 툴바의 버튼·검색 칸은 언어 상자(BOJ와 같은 25px)와 같은 높이 */
+.results-toolbar .btn {
+    height: 25px;
+    padding: 0 10px;
+    font-size: 13px;
+}
+
+.results-toolbar .btn-icon {
+    width: 25px;
+    padding: 0;
+    font-size: 14px;
 }
 
 /* 구글 검색 (web-search.ts) */
@@ -727,7 +740,7 @@ textarea {
 
 .web-search-input {
     width: 100%;
-    height: 34px;
+    height: 25px;
     padding: 0 10px;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
@@ -1157,7 +1170,37 @@ textarea {
     grid-template-columns: minmax(320px, 1fr) 5px minmax(260px, var(--results-width));
 }
 
-.btn-toggle-problem[aria-pressed='true'] {
+/* ── 예제 패널 접기 (툴바 ◨ 버튼, results-collapse.ts) ───────────────
+   넓은 화면: 버튼만 남은 좁은 띠. 좁은 화면(@media 아래): 툴바 한 줄만 남음 */
+:root.results-collapsed #results-pane > :not(.results-toolbar) {
+    display: none;
+}
+
+@media (min-width: 1181px) {
+    :root.results-collapsed #gutter-results,
+    :root.results-collapsed .results-toolbar > :not(.btn-toggle-results) {
+        display: none;
+    }
+    :root.results-collapsed .results-toolbar {
+        justify-content: center;
+        padding: 8px 0;
+        border-bottom: 0;
+    }
+    :root.results-collapsed .results-toolbar .btn-toggle-results {
+        margin-left: 0;
+    }
+    :root.results-collapsed #results-pane {
+        border-left: 1px solid var(--border);
+    }
+    :root.results-collapsed #panes {
+        grid-template-columns: minmax(220px, var(--problem-width)) 5px minmax(320px, 1fr) 50px;
+    }
+    :root.results-collapsed.problem-collapsed #panes {
+        grid-template-columns: minmax(320px, 1fr) 50px;
+    }
+}
+
+.btn-toggle-results[aria-pressed='true'] {
     background: var(--info-bg);
     color: var(--primary);
 }
@@ -1199,6 +1242,17 @@ textarea {
     :root.problem-collapsed #editor-pane,
     :root.problem-collapsed #results-pane {
         grid-column: 1;
+    }
+    /* 예제를 접으면 결과 자리에 툴바 한 줄만 */
+    :root.results-collapsed #panes,
+    :root.results-collapsed.problem-collapsed #panes {
+        grid-template-rows: minmax(0, 1fr) auto;
+    }
+    :root.results-collapsed #panes {
+        grid-template-columns: minmax(220px, var(--problem-width)) 5px minmax(0, 1fr);
+    }
+    :root.results-collapsed.problem-collapsed #panes {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
@@ -1801,10 +1855,60 @@ li[aria-selected] .cm-completionDetail {
     display: none;
 }
 
+/* 답 창 위 "‹ 예제" 줄 (예제 목록 위의 "AI 답 ›"과 짝) */
+.ai-bar {
+    display: flex;
+    align-items: center;
+    /* 예제 목록 위 줄(.results-head)과 같은 높이·여백: 오가도 글자 자리가 그대로 */
+    min-height: 46px;
+    padding: 8px 10px 8px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+}
+
 .ai-frame {
     flex: 1;
     width: 100%;
     min-height: 0;
     border: 0;
     background: #fff;
+}
+
+/* 예제 목록 위 왼쪽 "AI 답 ›" (답 창이 있을 때만, 답 창의 "‹ 예제"와 같은 자리) */
+.results-head .ai-show {
+    padding-right: 12px;
+    border-right: 1px solid var(--border);
+}
+
+/* "‹ 예제" · "AI 답 ›": 글꼴마다 높이가 다른 화살표 글자 대신 CSS 꺾쇠로 글자 가운데에 맞춤 */
+.nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 20px;
+    line-height: 1;
+}
+
+.nav-link::before,
+.nav-link::after {
+    width: 6px;
+    height: 6px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+}
+
+.nav-back::before {
+    content: '';
+    margin-left: 2px;
+    transform: rotate(135deg);
+}
+
+.nav-forward::after {
+    content: '';
+    margin-right: 2px;
+    transform: rotate(-45deg);
+}
+
+.nav-link:hover {
+    text-decoration: none;
 }
