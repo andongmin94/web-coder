@@ -1855,7 +1855,7 @@ li[aria-selected] .cm-completionDetail {
     display: none;
 }
 
-/* 답 창 위 "‹ 예제" 줄 (예제 목록 위의 "AI 답 ›"과 짝) */
+/* 답 창 위 "‹ 예제" 줄 (예제 목록 위의 "AI 검색 ›"와 짝) */
 .ai-bar {
     display: flex;
     align-items: center;
@@ -1874,13 +1874,13 @@ li[aria-selected] .cm-completionDetail {
     background: #fff;
 }
 
-/* 예제 목록 위 왼쪽 "AI 답 ›" (답 창이 있을 때만, 답 창의 "‹ 예제"와 같은 자리) */
+/* 예제 목록 위 왼쪽 "AI 검색 ›" (답 창이 있을 때만, 답 창의 "‹ 예제"와 같은 자리) */
 .results-head .ai-show {
     padding-right: 12px;
     border-right: 1px solid var(--border);
 }
 
-/* "‹ 예제" · "AI 답 ›": 글꼴마다 높이가 다른 화살표 글자 대신 CSS 꺾쇠로 글자 가운데에 맞춤 */
+/* "‹ 예제" · "AI 검색 ›": 글꼴마다 높이가 다른 화살표 글자 대신 CSS 꺾쇠로 글자 가운데에 맞춤 */
 .nav-link {
     display: inline-flex;
     align-items: center;

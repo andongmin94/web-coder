@@ -44,7 +44,7 @@ export const allowGoogleFrame = async () => {
 
 /**
  * 결과 패널 안의 AI 답 창. 보이는 동안 예제 목록 대신 나옵니다.
- * - 답 창 위의 "‹ 예제"로 예제 목록에, 예제 목록 위의 "AI 답 ›"로 다시 답 창에 갑니다. (답은 그대로 둠)
+ * - 답 창 위의 "‹ 예제"로 예제 목록에, 예제 목록 위의 "AI 검색 ›"로 다시 답 창에 갑니다. (답은 그대로 둠)
  * - 예제를 실행하면 예제 목록으로 돌아가고, 검색 칸을 비우면(✕·Esc) 답을 버립니다.
  */
 export const createAiPanel = (pane: HTMLElement, resultsHead: HTMLElement) => {
@@ -65,7 +65,7 @@ export const createAiPanel = (pane: HTMLElement, resultsHead: HTMLElement) => {
     const showButton = h(
         'button',
         { class: 'link-button nav-link nav-forward ai-show', type: 'button', hidden: true },
-        'AI 답'
+        'AI 검색'
     );
     resultsHead.prepend(showButton);
 
@@ -82,7 +82,7 @@ export const createAiPanel = (pane: HTMLElement, resultsHead: HTMLElement) => {
             frame.src = url;
             setVisible(true);
         },
-        /** 예제 목록으로 (답은 남겨 두어 "AI 답 ›"으로 다시 볼 수 있음) */
+        /** 예제 목록으로 (답은 남겨 두어 "AI 검색 ›"으로 다시 볼 수 있음) */
         hide: () => setVisible(false),
         /** 답을 버리고 예제 목록으로 */
         close() {

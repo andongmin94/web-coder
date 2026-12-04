@@ -305,7 +305,7 @@ document.addEventListener('keydown', (e) => {
 void allowGoogleFrame();
 const aiPanel = createAiPanel(els.resultsPane, els.resultsHead);
 const resultsCollapse = createResultsCollapse(els, editor);
-/** 예제 실행: AI 답 창이 보이면 예제 목록으로 돌아가 결과를 보여 줍니다. (답은 "AI 답 ›"으로 다시 볼 수 있음) */
+/** 예제 실행: AI 답 창이 보이면 예제 목록으로 돌아가 결과를 보여 줍니다. (답은 "AI 검색 ›"으로 다시 볼 수 있음) */
 function runTests() {
     aiPanel.hide();
     resultsCollapse.expand();
