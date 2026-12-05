@@ -1,5 +1,5 @@
 // 예제(결과) 패널 접기: 툴바의 ◨ 버튼. 접으면 에디터가 넓어지고, 넓은 화면에서는 버튼만 남은 좁은 띠가,
-// 좁은 화면(결과가 에디터 아래)에서는 툴바 한 줄만 남습니다. 예제를 실행하거나 AI에 물으면 다시 펼칩니다.
+// 좁은 화면(결과가 에디터 아래)에서는 툴바 한 줄만 남습니다. 예제를 실행하거나 검색 칸 단축키를 누르면 다시 펼칩니다.
 // (문제 패널 접기는 Ctrl+B)
 import type { CodeEditor } from './editor.ts';
 import type { Elements } from './elements.ts';
@@ -23,7 +23,7 @@ export const createResultsCollapse = (els: Elements, editor: CodeEditor) => {
 
     return {
         set,
-        /** 접혀 있으면 펼칩니다. (실행 결과나 AI 답을 보여 줄 때) */
+        /** 접혀 있으면 펼칩니다. (실행 결과나 검색 칸을 보여 줄 때) */
         expand: () => {
             if (isCollapsed()) save(false);
         },

@@ -703,6 +703,7 @@ textarea {
 /* 결과 패널 맨 위: 언어 · 설정 | 문제 접기 · 닫기 */
 .results-toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 8px 10px 8px 14px;
@@ -713,6 +714,12 @@ textarea {
 .results-toolbar .select {
     min-width: 0;
     flex: 0 1 180px;
+}
+
+.results-toolbar .lang-picker {
+    flex: 1 1 68px;
+    min-width: 0;
+    max-width: 165px;
 }
 
 .results-toolbar .btn-toggle-results {
@@ -734,12 +741,17 @@ textarea {
 
 /* 구글 검색 (web-search.ts) */
 .web-search {
-    flex: 0 1 200px;
-    min-width: 60px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 2 1 130px;
+    min-width: 130px;
+    max-width: 250px;
 }
 
 .web-search-input {
     width: 100%;
+    min-width: 0;
     height: 25px;
     padding: 0 10px;
     border: 1px solid var(--border-strong);
@@ -752,6 +764,77 @@ textarea {
 .web-search-input:focus {
     outline: 2px solid var(--primary);
     outline-offset: -1px;
+}
+
+.results-view {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+#search-question {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13.5px;
+}
+
+.search-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 14px 12px;
+    font: 14px/1.65 var(--ui);
+    overflow-wrap: anywhere;
+}
+
+#search-status {
+    margin: 0;
+    color: var(--fg-muted);
+}
+
+#search-answer > * {
+    margin: 0 0 12px;
+    white-space: pre-wrap;
+}
+
+#search-answer pre {
+    overflow-x: auto;
+    padding: 8px 10px;
+    background: var(--bg-soft);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    white-space: pre;
+    font: 13px/1.5 var(--sample-mono);
+}
+
+#search-answer .followup-heading {
+    margin-top: 18px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font: 600 14px/1.5 var(--ui);
+}
+
+.followup-form {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border);
+}
+
+.followup-form textarea {
+    flex: 1;
+    min-width: 0;
+    resize: none;
+    padding: 5px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--fg);
+    font: 13px/1.4 var(--ui);
 }
 
 /* 설정 창은 버튼 왼쪽 끝에 맞춰 결과 패널 쪽으로 펼칩니다. */
@@ -1835,80 +1918,4 @@ li[aria-selected] .cm-completionDetail {
 .lang-picker-results li.no-results {
     color: var(--fg-muted);
     cursor: default;
-}
-
-/* ── 구글 AI 모드 답 창 (ai-panel.ts): 열려 있는 동안 예제 목록 대신 보입니다 ── */
-#results-pane.ai-open > .results-head,
-#results-pane.ai-open > .compile-box,
-#results-pane.ai-open > .test-list {
-    display: none;
-}
-
-.ai-panel {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-}
-
-.ai-panel[hidden] {
-    display: none;
-}
-
-/* 답 창 위 "‹ 예제" 줄 (예제 목록 위의 "AI 검색 ›"와 짝) */
-.ai-bar {
-    display: flex;
-    align-items: center;
-    /* 예제 목록 위 줄(.results-head)과 같은 높이·여백: 오가도 글자 자리가 그대로 */
-    min-height: 46px;
-    padding: 8px 10px 8px 14px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg);
-}
-
-.ai-frame {
-    flex: 1;
-    width: 100%;
-    min-height: 0;
-    border: 0;
-    background: #fff;
-}
-
-/* 예제 목록 위 왼쪽 "AI 검색 ›" (답 창이 있을 때만, 답 창의 "‹ 예제"와 같은 자리) */
-.results-head .ai-show {
-    padding-right: 12px;
-    border-right: 1px solid var(--border);
-}
-
-/* "‹ 예제" · "AI 검색 ›": 글꼴마다 높이가 다른 화살표 글자 대신 CSS 꺾쇠로 글자 가운데에 맞춤 */
-.nav-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 20px;
-    line-height: 1;
-}
-
-.nav-link::before,
-.nav-link::after {
-    width: 6px;
-    height: 6px;
-    border: solid currentColor;
-    border-width: 0 1.5px 1.5px 0;
-}
-
-.nav-back::before {
-    content: '';
-    margin-left: 2px;
-    transform: rotate(135deg);
-}
-
-.nav-forward::after {
-    content: '';
-    margin-right: 2px;
-    transform: rotate(-45deg);
-}
-
-.nav-link:hover {
-    text-decoration: none;
 }

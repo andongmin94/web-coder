@@ -34,8 +34,7 @@ import { createSubmitFlow } from './submit-flow.ts';
 import { templateCursor } from './template-cursor.ts';
 import { setupTemplates, templateFor } from './templates.ts';
 import { showToast } from './toast.ts';
-import { searchQuery, searchUrl } from './web-search.ts';
-import { allowGoogleFrame, createAiPanel } from './ai-panel.ts';
+import { setupSearchPanel } from './search-panel.ts';
 import { createResultsCollapse } from './results-collapse.ts';
 
 // ── 임베드 위치 확인 ─────────────────────────────────────────────
@@ -301,32 +300,18 @@ document.addEventListener('keydown', (e) => {
         else runTests();
     }
 });
-// 구글 AI 모드: 검색 칸에 친 질문의 답을 결과 패널 안에서 봅니다. (web-search.ts, ai-panel.ts)
-void allowGoogleFrame();
-const aiPanel = createAiPanel(els.resultsPane, els.resultsHead);
 const resultsCollapse = createResultsCollapse(els, editor);
-/** 예제 실행: AI 답 창이 보이면 예제 목록으로 돌아가 결과를 보여 줍니다. (답은 "AI 검색 ›"으로 다시 볼 수 있음) */
+const searchPanel = setupSearchPanel(els);
 function runTests() {
-    aiPanel.hide();
     resultsCollapse.expand();
+    searchPanel.showExamples();
     void runner.runTests();
 }
-els.webSearchForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const query = searchQuery(els.webSearchInput.value);
-    if (!query) return;
-    resultsCollapse.expand();
-    aiPanel.open(searchUrl(query));
-});
-// 검색 칸을 비우면(칸 안의 ✕) 답 창을 닫고 예제 목록으로
-els.webSearchInput.addEventListener('input', () => {
-    if (!els.webSearchInput.value) aiPanel.close();
-});
 els.webSearchInput.addEventListener('keydown', (e) => {
-    // Esc: 검색 칸을 비우고 답 창을 닫은 뒤 에디터로 돌아갑니다.
+    // Esc: 검색 칸을 비우고 에디터로 돌아갑니다.
     if (e.key === 'Escape') {
         els.webSearchInput.value = '';
-        aiPanel.close();
+        searchPanel.showExamples();
         editor.focus();
     }
 });
