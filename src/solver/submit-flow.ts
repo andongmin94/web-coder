@@ -25,10 +25,11 @@ export const createSubmitFlow = (deps: {
     };
 
     const submit = () => {
-        if (!state.current) return;
+        if (!state.current || state.switching || state.submitting) return;
         closeConfirm();
         store.saveCodeNow();
         state.submitting = true;
+        els.languageSelect.disabled = true;
         els.submitButton.disabled = true;
         els.submitButton.textContent = '제출 중…';
         deps.send({
@@ -42,21 +43,17 @@ export const createSubmitFlow = (deps: {
     /** 현재 코드로 예제를 통과했는지 보고, 아니면 한 번 확인합니다. */
     const requestSubmit = () => {
         const { current } = state;
-        if (state.submitting || !current) return;
+        if (state.switching || state.submitting || !current) return;
         const source = editor.value;
         if (!source.trim()) {
             showToast('제출할 코드가 없습니다.', 'error');
             return;
         }
+        const sameCode = state.resultsKey === resultKeyOf(current.id, source);
         const warning = submitWarning({
             functionOnly: state.problem?.kind === 'function',
-            source,
-            languageId: current.id,
-            lastRun: state.lastRun,
-            currentVerdicts:
-                state.resultsKey === resultKeyOf(current.id, source)
-                    ? results.doneVerdicts()
-                    : null,
+            compileError: sameCode && state.compileMessage?.kind === 'error',
+            verdicts: sameCode ? results.doneVerdicts() : [],
             hasCustomTests: state.customTests.length > 0,
         });
         if (!warning) {
@@ -73,7 +70,8 @@ export const createSubmitFlow = (deps: {
         // 성공하면 BOJ가 채점 현황 페이지로 이동하므로 이 페이지는 사라집니다.
         if (ok) return;
         state.submitting = false;
-        els.submitButton.disabled = false;
+        els.languageSelect.disabled = state.stage !== null;
+        els.submitButton.disabled = state.switching;
         els.submitButton.textContent = '제출';
         showToast(message ?? '제출에 실패했습니다.', 'error');
     };

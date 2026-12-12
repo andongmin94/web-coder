@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # public/java/의 Java 컴파일러 wasm과 클래스 라이브러리를 소스에서 다시 만듭니다.
 #
-# 필요: JDK 25 (JAVA_HOME), git, node, bash
+# 필요: JDK 25 (JAVA_HOME), git, node, bash, curl, unzip
 # 사용: JAVA_HOME=/path/to/jdk-25 WORK_DIR=/tmp/webcoder-java tools/java/build.sh
 #
 # 1) teavm-javac(OpenJDK javac + TeaVM을 wasm-gc로 빌드한 것)를 고정 커밋으로 빌드
@@ -35,12 +35,32 @@ SEP=":"; command -v cygpath >/dev/null && SEP=";"
 mkdir -p "$WORK_DIR"
 SRC="$WORK_DIR/teavm-javac"
 if [ ! -d "$SRC/.git" ]; then
-    git clone "$TEAVM_JAVAC_REPO" "$SRC"
+    git -c core.autocrlf=false clone "$TEAVM_JAVAC_REPO" "$SRC"
 fi
 git -C "$SRC" fetch --depth 1 origin "$TEAVM_JAVAC_COMMIT" 2>/dev/null || true
 git -C "$SRC" checkout -q "$TEAVM_JAVAC_COMMIT"
 sed -i "s/^teavm = \".*\"/teavm = \"$TEAVM_VERSION\"/" "$SRC/gradle/libs.versions.toml"
 
+# TeaVM의 코드 생성기와 런타임을 같은 버전의 소스에서 함께 패치합니다.
+# 빌드용 복제본에서 매번 원본을 꺼내 덧씌우므로 패치가 누적되지 않습니다.
+git -C "$SRC" show HEAD:compiler/build.gradle > "$SRC/compiler/build.gradle"
+compiler_src=compiler/src/main/java
+for lib in core classlib; do
+    jar="teavm-$lib-$TEAVM_VERSION-sources.jar"
+    if [ ! -f "$WORK_DIR/$jar" ]; then
+        curl -fsSL "https://teavm.org/maven/repository/org/teavm/teavm-$lib/$TEAVM_VERSION/$jar" -o "$WORK_DIR/$jar"
+    fi
+done
+core="$WORK_DIR/teavm-core-$TEAVM_VERSION-sources.jar"
+unzip -qo "$core" org/teavm/backend/wasm/{generate/methods/WasmCodeGenerator,dependencies/WasmGCDependencies}.java -d "$SRC/$compiler_src"
+unzip -qo "$core" org/teavm/model/transformation/BoundCheckInsertion.java org/teavm/backend/wasm/runtime/WasmGCSupport.java -d "$SRC/$compiler_src"
+unzip -qo "$WORK_DIR/teavm-classlib-$TEAVM_VERSION-sources.jar" org/teavm/classlib/java/util/TArrayList.java -d "$SRC/webcoder-rt"
+compiler="$compiler_src/org/teavm/javac/Compiler.java"
+git -C "$SRC" show "HEAD:$compiler" > "$SRC/$compiler"
+cp "$HERE/patch/UserReflection.java" "$SRC/$compiler_src/org/teavm/javac/"
+tr -d '\r' < "$HERE/teavm.patch" | git -C "$SRC" -c core.autocrlf=false apply -
+
+sed -i 's/\r$//' "$SRC/gradlew"
 (cd "$SRC" && ./gradlew --no-daemon :compiler:createDist -x test)
 
 DIST="$WORK_DIR/dist"
@@ -68,7 +88,10 @@ gen InputMismatchException java.util Scanner InputMismatchException "$GEN/sdk/ja
 
 # TeaVM 런타임용: patch/org/teavm/classlib 아래의 모든 소스와 Scanner. java.* 참조는 TeaVM이 T* 클래스로 바꿔 연결합니다.
 # (원본과 같은 Java 17 바이트코드)
-RT_SOURCES=()
+RT_SOURCES=(
+    "$(winpath "$SRC/$compiler_src/org/teavm/backend/wasm/runtime/WasmGCSupport.java")"
+    "$(winpath "$SRC/webcoder-rt/org/teavm/classlib/java/util/TArrayList.java")"
+)
 while IFS= read -r f; do RT_SOURCES+=("$(winpath "$HERE/patch/$f")"); done < <(cd "$HERE/patch" && find org -name '*.java' | sort)
 "$(exe javac)" --release 17 -nowarn -encoding UTF-8 \
     -cp "$(winpath "$CL")$SEP$(winpath "$IO")$SEP$(winpath "$CORE")$SEP$(winpath "$JSO")" -d "$(winpath "$OUT/rt")" \

@@ -55,6 +55,39 @@ export const OUTPUT_RULES = {
 };
 export type OutputRules = typeof OUTPUT_RULES;
 
+/** 실시간 표시는 최근 글자만 최대 초당 12회 보냅니다. 최종 판정과 시간 초과에는 원본을 씁니다. */
+export type Preview = { stdout: string; stderr: string };
+export type OnPreview = (output: Preview) => void;
+export const createPreview = (show: OnPreview) => {
+    let next = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let latest: Preview;
+    const tail = (s: string) => (s.length > 4096 ? '…\n' + s.slice(-4096) : s);
+    const flush = () => {
+        timer = undefined;
+        next = performance.now() + 84;
+        show({ stdout: tail(latest.stdout), stderr: tail(latest.stderr) });
+    };
+    return {
+        update(output: Preview, reset: boolean) {
+            latest = output;
+            if (reset) {
+                clearTimeout(timer);
+                timer = undefined;
+                next = 0;
+                show({ stdout: '', stderr: '' });
+            } else if (timer === undefined) {
+                const wait = next - performance.now();
+                if (wait <= 0) flush();
+                else timer = setTimeout(flush, wait);
+            }
+        },
+        stop() {
+            clearTimeout(timer);
+        },
+    };
+};
+
 export class OutputCollector {
     stdout = '';
     stderr = '';

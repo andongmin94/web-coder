@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseInitialLanguage, submitWarning } from './decisions.ts';
+import { chooseInitialLanguage, submitWarning, verdictSummary } from './decisions.ts';
 import type { ResolvedLanguage } from '../shared/languages.ts';
-import type { Verdict } from './tests-view.ts';
+import { memoryUsage, type Verdict } from './tests-view.ts';
 
 const lang = (
     id: string,
@@ -47,36 +47,65 @@ test('새 제출: 폭 없는 공백만 있는 폼은 빈 것으로, 마지막 �
     assert.equal(chooseInitialLanguage(languages, empty, undefined).unsupportedSource, false);
 });
 
+test('문제별 언어가 전체 설정보다 우선하며, 수정 제출은 폼에 있는 언어를 쓴다', () => {
+    const form = { selectedLanguageId: '84', initialSource: '' };
+    assert.equal(chooseInitialLanguage(languages, form, 'C++17', '28').language.id, '28');
+    assert.equal(chooseInitialLanguage(languages, form, 'Python 3', 'unknown').language.id, '28');
+    assert.equal(
+        chooseInitialLanguage(
+            languages,
+            { ...form, initialSource: 'int main(){}' },
+            'Python 3',
+            '28'
+        ).language.id,
+        '84'
+    );
+});
+
+test('메모리 90%부터 근접 경고, 고정 스택이 큰 QuickJS는 증가량만 표시', () => {
+    const mb = 1024 * 1024;
+    const out = {
+        stdout: '',
+        stderr: '',
+        truncated: false,
+        exitCode: 0,
+        initialMemoryBytes: 20 * mb,
+        memoryBytes: 90 * mb,
+    };
+    assert.equal(memoryUsage(out, 101)?.warning, '');
+    assert.match(memoryUsage(out, 100)!.warning, /90%/);
+    assert.match(memoryUsage(out, 80)!.warning, /넘었습니다/);
+    assert.match(memoryUsage(out, null)!.note, /20.0MB.*70.0MB/);
+    const deep = memoryUsage({ ...out, memoryGrowthOnly: true }, 80);
+    assert.equal(deep?.warning, '');
+    assert.equal(deep?.label, '+70.0MB');
+});
+
 const base = {
     functionOnly: false,
-    source: 'code',
-    languageId: '84',
-    lastRun: {
-        source: 'code',
-        languageId: '84',
-        verdicts: ['pass', 'fail'] as Verdict[],
-        compileError: false,
-    },
-    currentVerdicts: null,
+    verdicts: ['pass', 'fail'] as Verdict[],
+    compileError: false,
     hasCustomTests: false,
 };
 
-test('제출 경고: 실행 안 한 코드는 묻지 않고, 컴파일 에러·실패 개수는 묻는다', () => {
-    assert.equal(submitWarning({ ...base, source: 'changed' }), null);
-    assert.equal(submitWarning({ ...base, languageId: '28' }), null);
-    assert.equal(submitWarning({ ...base, lastRun: null }), null);
-    assert.match(
-        submitWarning({ ...base, lastRun: { ...base.lastRun, compileError: true } })!,
-        /컴파일 에러/
-    );
+test('제출 경고는 지금 코드로 판정한 결과만 센다', () => {
+    assert.equal(submitWarning({ ...base, verdicts: [] }), null);
+    assert.match(submitWarning({ ...base, compileError: true })!, /컴파일 에러/);
     assert.equal(submitWarning(base), '예제 2개 중 1개를 통과하지 못했습니다.');
     assert.equal(
-        submitWarning({ ...base, hasCustomTests: true }),
-        '예제와 내 테스트 2개 중 1개를 통과하지 못했습니다.'
+        submitWarning({ ...base, hasCustomTests: true, verdicts: ['fail', 'cancelled', 'output'] }),
+        '예제와 내 테스트 1개 중 1개를 통과하지 못했습니다.'
     );
-    assert.equal(submitWarning({ ...base, functionOnly: true, source: 'x' }), null);
+    assert.equal(submitWarning({ ...base, functionOnly: true }), null);
+    assert.equal(submitWarning({ ...base, verdicts: ['pass', 'pass'] }), null);
 });
 
-test('제출 경고: 실행 뒤 기대 출력을 고쳐 통과하게 되면 경고하지 않는다', () => {
-    assert.equal(submitWarning({ ...base, currentVerdicts: ['pass', 'pass'] }), null);
+test('모든 테스트에 통과 판정이 있을 때만 모두 통과로 표시한다', () => {
+    assert.equal(verdictSummary(['pass'], 3).text, '1개 통과 · 2개 미실행');
+    assert.equal(verdictSummary(['pass', 'pass'], 2).text, '✓ 모두 통과 (2/2)');
+    assert.equal(
+        verdictSummary(['pass', 'output', 'cancelled'], 3).text,
+        '1개 통과 · 1개 중단 · 1개 출력만 확인'
+    );
+    assert.equal(verdictSummary(['fail'], 3).className, 'status-fail');
 });

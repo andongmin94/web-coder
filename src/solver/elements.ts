@@ -27,6 +27,7 @@ export const els = {
     webSearchForm: $<HTMLFormElement>('#web-search-form'),
     webSearchInput: $<HTMLInputElement>('#web-search'),
     showGoogleSearch: $<HTMLButtonElement>('#show-google-search'),
+    runtimeLabel: $('#runtime-label'),
     examplesView: $('#examples-view'),
     searchView: $('#search-view'),
     searchQuestion: $('#search-question'),

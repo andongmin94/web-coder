@@ -5,6 +5,7 @@ export type RuntimeKey = 'cpp' | 'python' | 'javascript' | 'java';
 
 export type RuntimeInfo = {
     key: RuntimeKey;
+    engine: string;
     /** 에디터 문법 강조용 */
     editor: 'cpp' | 'python' | 'javascript' | 'java';
     template: string;
@@ -26,24 +27,21 @@ export type ResolvedLanguage = BojLanguage & {
 };
 
 // 템플릿에서 코드를 쓸 줄(main 안의 빈 줄)은 들여쓰기를 넣어 둡니다. 새 문제를 열면 커서가 그 줄 끝에 갑니다.
-// (solver/templates.ts의 templateCursor)
+// (solver/template-cursor.ts의 templateCursor)
 const CPP_TEMPLATE = `#include <bits/stdc++.h>
 using namespace std;
 
 int main() {
     ios::sync_with_stdio(false);
     cin.tie(0);
+
     
+
     return 0;
 }
 `;
 
-const PYTHON_TEMPLATE = `import sys
-input = lambda: sys.stdin.readline().rstrip()
-
-`;
-
-const JS_TEMPLATE = `const input = require('fs').readFileSync('/dev/stdin', 'utf8').trim().split(/\\r?\\n/);
+const JS_TEMPLATE = `const input = require('fs').readFileSync(0, 'utf8').trimEnd().split(/\\r?\\n/);
 
 `;
 
@@ -53,16 +51,22 @@ import java.util.*;
 public class Main {
     public static void main(String[] args) throws IOException {
         BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
+
         
     }
 }
 `;
 
 export const RUNTIMES: Record<RuntimeKey, RuntimeInfo> = {
-    cpp: { key: 'cpp', editor: 'cpp', template: CPP_TEMPLATE },
-    python: { key: 'python', editor: 'python', template: PYTHON_TEMPLATE },
-    javascript: { key: 'javascript', editor: 'javascript', template: JS_TEMPLATE },
-    java: { key: 'java', editor: 'java', template: JAVA_TEMPLATE },
+    cpp: { key: 'cpp', engine: 'Clang 22 · WASM', editor: 'cpp', template: CPP_TEMPLATE },
+    python: { key: 'python', engine: 'CPython 3.13', editor: 'python', template: '' },
+    javascript: {
+        key: 'javascript',
+        engine: 'V8 · Node 호환',
+        editor: 'javascript',
+        template: JS_TEMPLATE,
+    },
+    java: { key: 'java', engine: 'javac · TeaVM', editor: 'java', template: JAVA_TEMPLATE },
 };
 
 /** BOJ 언어 이름의 숫자 → clang -std 값 (번호 없는 "C++"는 C++17로 실행) */

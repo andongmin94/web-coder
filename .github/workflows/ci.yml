@@ -20,4 +20,9 @@ jobs:
             - run: npx oxlint .
             - run: npx oxfmt --config .oxfmtrc.json --check .
             - run: npm test
+            - uses: actions/setup-java@v5
+              with:
+                  distribution: temurin
+                  java-version: '11'
+            - run: npm run test:java
             - run: npm run build

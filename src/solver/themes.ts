@@ -135,7 +135,9 @@ const MANUAL_THEMES: ThemeDefinition[] = [
 
 const PALETTES: ThemeDefinition[] = [...EXTRACTED_THEMES, ...MANUAL_THEMES];
 
-/** 시스템의 밝은/어두운 설정을 따르는 기본값 */
+export const DEFAULT_THEME = 'vscode-dark';
+
+/** 화면 밝기에 맞춰 에디터 테마도 바꾸는 옵션 */
 export const AUTO_THEME = 'auto';
 
 export const EDITOR_THEMES: EditorTheme[] = [

@@ -9,7 +9,7 @@ import {
     isFontInstalled,
     queryAllFontFamilies,
 } from './fonts.ts';
-import { AUTO_THEME, EDITOR_THEMES } from './themes.ts';
+import { AUTO_THEME, DEFAULT_THEME, EDITOR_THEMES } from './themes.ts';
 import { isKeymapName, KEYMAPS, type KeymapName } from './keymaps.ts';
 import { keyLabel, shortcutGroups } from './shortcuts.ts';
 import { storage } from './storage.ts';
@@ -28,24 +28,20 @@ export const setupEditorSettings = (editor: CodeEditor, showToast: ShowToast) =>
         )
     );
     const FONT_SIZES = [12, 13, 14, 14.5, 15, 16, 18, 20];
-    const DEFAULT_FONT_SIZE = 14.5;
+    const DEFAULT_FONT_SIZE = 14;
 
-    // 출처별로 묶고, 그 안에서 밝은 테마를 먼저 보여 줍니다.
-    const themeGroups = [...new Set(EDITOR_THEMES.map((theme) => theme.group))].map((group) =>
-        h(
-            'optgroup',
-            { label: group },
-            EDITOR_THEMES.filter((theme) => theme.group === group)
-                .sort((x, y) => Number(x.dark) - Number(y.dark))
-                .map((theme) =>
-                    h('option', { value: theme.id }, `${theme.name}${theme.dark ? ' ●' : ' ○'}`)
-                )
-        )
-    );
-    themeSelect.replaceChildren(
-        h('option', { value: AUTO_THEME }, '시스템 설정 따름'),
-        ...themeGroups
-    );
+    // 밝기는 목록의 그룹 제목에만 표시하고, 선택한 값에는 테마 이름만 남깁니다.
+    themeSelect.replaceChildren(h('option', { value: AUTO_THEME }, '시스템 설정 따름'));
+    for (const group of new Set(EDITOR_THEMES.map((theme) => theme.group))) {
+        for (const dark of [false, true]) {
+            const themes = EDITOR_THEMES.filter((t) => t.group === group && t.dark === dark);
+            if (!themes.length) continue;
+            const label = `${group} · ${dark ? '어두운' : '밝은'} 테마`;
+            const options = themes.map((t) => h('option', { value: t.id }, t.name));
+            themeSelect.append(h('optgroup', { label }, options));
+        }
+    }
+
     fontSizeSelect.replaceChildren(
         ...FONT_SIZES.map((size) => h('option', { value: String(size) }, `${size}px`))
     );
@@ -83,7 +79,7 @@ export const setupEditorSettings = (editor: CodeEditor, showToast: ShowToast) =>
                 ? [currentFont]
                 : [];
         fontSelect.replaceChildren(
-            h('option', { value: '' }, `기본 (${defaultFontInUse() ?? '고정폭'})`),
+            h('option', { value: '' }, '내장 (JetBrains Mono)'),
             ...saved.map((name) => h('option', { value: name }, name)),
             detected.length
                 ? h(
@@ -163,9 +159,10 @@ export const setupEditorSettings = (editor: CodeEditor, showToast: ShowToast) =>
     });
 
     void storage.getPrefs().then((prefs) => {
-        const theme = EDITOR_THEMES.some((t) => t.id === prefs.editorTheme)
-            ? prefs.editorTheme!
-            : AUTO_THEME;
+        const theme =
+            prefs.editorTheme === AUTO_THEME
+                ? AUTO_THEME
+                : (EDITOR_THEMES.find((t) => t.id === prefs.editorTheme)?.id ?? DEFAULT_THEME);
         const size = FONT_SIZES.includes(prefs.editorFontSize ?? NaN)
             ? prefs.editorFontSize!
             : DEFAULT_FONT_SIZE;
@@ -176,7 +173,7 @@ export const setupEditorSettings = (editor: CodeEditor, showToast: ShowToast) =>
         appearanceSelect.value = prefs.appearance ?? '';
         applyTheme(theme);
         applyAppearance(appearanceSelect.value);
-        applyFont(prefs.editorFont ?? '');
+        applyFont(prefs.editorFont ?? defaultFontInUse());
         renderFontOptions();
         applyFontSize(size);
         editor.setWrap(wrapCheckbox.checked);

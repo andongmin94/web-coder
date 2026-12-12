@@ -7,7 +7,7 @@
 # 웹 코더
 
 백준(BOJ) 제출 페이지에서 **문제 보기 → 코드 작성 → 예제 실행·판정 → 제출**을 한 화면에서 끝내는 Chrome 확장입니다.
-코드는 외부 서버로 보내지 않고 브라우저 안의 WebAssembly 런타임에서 실행합니다.
+컴파일과 실행은 브라우저 안에서 처리합니다. 제출한 코드는 백준에, 구글 AI 검색을 사용하면 검색어와 후속 질문은 Google에 전달됩니다. [개인정보처리방침](./docs/store/privacy.md)
 
 ![예제 통과](./docs/screenshots/pass.png)
 
@@ -25,7 +25,8 @@
 - 실행 단계(컴파일러 로딩 → 컴파일 → 실행 n/m)를 보여 주고, 끝나면 컴파일 시간과 실행 시간을 나눠 보여 줍니다. 실패한 예제는 자동으로 펼쳐, 다른 줄은 빨간 글씨로, 그 줄에서 실제로 다른 글자는 밑줄로 표시합니다. (공백 하나 차이도 `·`로 보임)
 - 실행과 제출 버튼은 에디터 아래에 있습니다. 실행 중에는 경과 시간을 보여 주고, 카드의 **이 테스트만 실행**으로 테스트 하나만 다시 돌릴 수 있습니다.
 - 컴파일 에러와 표준 에러의 위치(`main.cpp:3:13`, `File "/main.py", line 3`, `Main.java:12`, `main.js:2:11`)를 누르면 에디터의 그 줄로 갑니다.
-- 지금 코드로 예제를 통과하지 않았으면 제출 전에 한 번 확인합니다.
+- 모든 테스트가 통과했을 때만 **모두 통과**로 표시합니다. 현재 코드에 컴파일 에러나 실패한 테스트가 있으면 개별 실행 결과도 포함해 제출 전에 확인합니다.
+- 실행 중 입력을 바꾼 테스트에는 이전 입력의 결과를 표시하지 않습니다. 기대 출력만 수정하면 다시 판정합니다.
 - 로컬 실행
     - **C++**: clang 22 ([YoWASP](https://yowasp.org/)), C++98 ~ C++26(`c++2c`) 표준. `<bits/stdc++.h>` 지원, 언어를 고르면 미리 컴파일된 헤더(PCH)를 만들어 IndexedDB에 저장해 이후 컴파일은 1~2초.
         - 예외(`try/catch/throw`)를 쓰는 코드는 wasi-sdk의 예외 지원 libc++로 링크합니다. 잡히지 않은 예외는 GCC처럼 `terminate called after throwing an instance of ...`로 알려 줍니다.
@@ -37,13 +38,22 @@
     - **node.js**: sandbox 페이지의 워커에서 Chrome V8로 직접 실행. Node처럼 모듈 함수로 감싸 실행하고(최상위 `return`, `__dirname`), `fs.readFileSync('/dev/stdin')`(인코딩이 없으면 `Buffer`), `readline`, `process.exit`, `Buffer`, `path`·`assert`·`events`·`util` 모듈을 지원합니다. `console.log`의 객체·배열 출력 형식도 Node와 같습니다.
         - 백준은 `node --stack-size=65536`으로 실행하지만 브라우저 워커는 스택을 늘릴 수 없어 재귀가 수천에서 막힙니다. 그때는 C 스택을 크게 잡아 직접 빌드한 QuickJS로 자동으로 다시 실행합니다. (깊이 약 60만, [tools/quickjs/README.md](./tools/quickjs/README.md))
     - **Java**: OpenJDK javac + [TeaVM](https://teavm.org)을 wasm으로 빌드한 [teavm-javac](https://github.com/konsoletyper/teavm-javac)로 컴파일하고 WebAssembly(GC)로 실행. `Scanner`, `BufferedReader`/`BufferedWriter`, 컬렉션, `record`, `Thread`(`new Thread(null, r, "", 1 << 26)` 포함) 등 지원. 잡히지 않은 예외와 `printStackTrace()`는 JVM처럼 `at Main.solve(Main.java:12)` 형식의 스택 트레이스를 보여 주고, 컴파일 에러에는 javac처럼 해당 소스 줄과 위치(`^`)가 붙습니다. 빌드·패치 방법은 [tools/java/README.md](./tools/java/README.md)
+        - Java를 선택하면 편집기에 불러온 소스를 미리 컴파일합니다. 현재 탭에서 Java 버전과 소스가 일치하는 최근 4개 결과를 재사용합니다.
+        - 사용자 클래스의 메서드·생성자·필드 리플렉션을 지원합니다. 배열과 ArrayList 범위 오류에 인덱스와 길이를 표시하고 정수 나눗셈과 나머지 연산에서 0으로 나누면 `/ by zero`를 표시합니다.
 - **깊은 재귀**: 브라우저는 호출 스택이 약 1MB로 고정이라 재귀가 수천 단계에서 죽습니다. 스택이 넘치면 wasm을 고쳐 JSPI로 스택을 이어 붙이는 모드로 자동으로 다시 실행합니다. (C++·Java·Python 깊이 100만, node.js 약 60만 확인. Chrome 137 이상. 다시 실행할 때는 실패한 첫 시도와 모듈을 고치는 시간을 시간 제한에서 뺍니다. 원리는 [src/runner/deep-stack.ts](./src/runner/deep-stack.ts))
 - 예제 자동 판정 (BOJ처럼 줄 끝 공백·마지막 빈 줄 무시), stdout/stderr 분리
 - 스페셜 저지 문제는 본문에서 허용 오차(예: 10<sup>-9</sup>)를 찾아, 실수 출력을 그 오차 안에서 비교합니다. 오차를 못 찾으면 출력만 보여 줍니다.
-- C++·Python은 메모리 사용량을 보여 주고, 백준의 언어별 메모리 제한(Python ×2+32MB, PyPy3 ×2+128MB 등)을 넘으면 알려 줍니다. (wasm 기준 근삿값이라 판정은 바꾸지 않음)
+- 결과 패널에서 제출 언어와 실제 로컬 실행 엔진을 구분해 보여 줍니다. PyPy3도 로컬에서는 CPython 3.13으로 실행하고, C++은 Clang으로 컴파일합니다.
+- C++과 Python은 WASM 선형 메모리의 초기 할당량과 실행 중 증가량을 표시합니다. 초기값에는 런타임과 정적 데이터가 포함되며, C++의 예약 스택은 제외합니다. 할당량이 언어별 제한의 90% 이상이면 경고합니다. 백준의 실제 메모리 측정값과는 차이가 있습니다.
+- TeaVM과 V8의 워커별 힙 크기는 측정할 수 없습니다. Node 깊은 재귀 모드는 QuickJS의 선형 메모리 증가량만 표시합니다.
+- 실행 중에는 펼친 테스트에 표준 출력과 표준 에러의 최근 4,096자씩 표시합니다. 프로그램이 출력을 버퍼에 모아 두면 비울 때 나타납니다. 종료 후에는 기존 출력 한도 안에서 전체 결과를 비교합니다.
+- 실행기 준비 실패와 코드의 시간 초과를 구분합니다. C++은 헤더 생성과 컴파일 중에도 중단할 수 있습니다.
 - 시간 초과 시 실행 워커를 강제 종료하므로 무한 루프에도 멈추지 않고, 그때까지의 출력은 보여 줍니다.
 - 로컬 시간 제한은 BOJ의 언어별 보정(Java ×2+1초, Python·node.js ×3+2초)을 따르고, 끝까지 돌았더라도 그 제한보다 오래 걸리면 알려 줍니다.
+- 문제마다 마지막으로 선택한 언어를 기억합니다. 수정 제출은 원래 언어와 코드를 우선하고, 지원하지 않는 언어라면 웹 코더를 닫을 때 백준 폼의 코드를 그대로 둡니다.
 - 커스텀 테스트(예제를 **테스트 복제**로 가져와 고치기), 문제·언어별 코드 자동 저장, 언어별 **내 템플릿**, 패널 크기 저장
+    - 과거 제출을 열어 보거나 실행만 하면 저장한 초안을 유지합니다. 코드를 수정하면 문제·언어별로 자동 저장합니다.
+    - 용량에 따라 작성한 코드나 내 테스트를 자동으로 지우지 않습니다. 문제 본문과 예제 캐시는 최근 100개만 유지합니다.
 - 설정(오른쪽 위 ⚙ 설정)
     - 에디터 테마 43종: VS Code 내장 19종, JetBrains 8종, Rider·ReSharper 9종, Visual Studio 2종, 그 밖에 GitHub·Dracula·Nord·One Dark. 설치된 편집기의 테마 파일에서 색을 뽑은 것입니다([tools/themes/README.md](./tools/themes/README.md)). 테마는 에디터에만 적용됩니다.
     - 화면 밝기(시스템 설정 따름 / 밝게 / 어둡게)
@@ -72,7 +82,7 @@
 
 - Java는 IntelliJ식 라이브 템플릿을 제공합니다: `sout`, `fori`, `br`, `st`, `pint`, `sb`, `psvm`
 - Java 자동완성 색인은 고른 버전(Java 8, 11, 15, 최신)의 JDK에서 만들어, Java 8에서 `String.repeat` 같은 나중 버전 API를 제안하지 않습니다.
-- 고르지 않은 언어의 분석 엔진(Pyright, TypeScript 워커)은 5분 뒤 끕니다.
+- 언어 전환 후 5분 동안 다시 쓰지 않은 실행·컴파일 워커와 분석 엔진을 정리합니다. 저장된 C++ 헤더와 최근 컴파일 결과는 재사용합니다.
 - C++는 `bits/stdc++.h` PCH가 만들어진 뒤로 자동완성 0.1초, 진단 0.2초 안팎으로 응답합니다. (처음 한 번은 PCH를 만드느라 몇 초 걸림)
 
 ## 구조
@@ -86,7 +96,7 @@ src/
 ├─ solver/           # iframe 안의 UI (확장 페이지, 바닐라 TS + CodeMirror 6)
 │  ├─ solver.ts      # 진입점: 모듈 잇기, 초기화, 언어 바꾸기, BOJ 페이지와 메시지
 │  ├─ state.ts / elements.ts # 화면 상태 / 요소
-│  ├─ code-store.ts  # 코드·내 테스트 저장, 다른 탭과 맞추기, 저장 공간 자동 관리(storage-prune.ts)
+│  ├─ code-store.ts  # 코드·내 테스트 저장, 다른 탭과 맞추기
 │  ├─ results-view.ts / run-controller.ts # 결과 패널(카드 목록, 상태 줄) / 실행·중단
 │  ├─ submit-flow.ts / decisions.ts # 제출 / 첫 언어 고르기·제출 전 확인 판단
 │  ├─ templates.ts / problem-pane.ts / intel-registry.ts # 내 템플릿 / 문제 패널 / 언어별 인텔리센스
@@ -97,7 +107,7 @@ src/
 │  ├─ search-box.ts  # VS Code식 찾기·바꾸기 상자
 │  └─ problem-view.ts # 문제 패널 (정화 + KaTeX)
 ├─ runner/
-│  ├─ pool.ts        # 실행 관리자: 워커 풀, C++ 컴파일 캐시, node.js 깊은 재귀 전환
+│  ├─ pool.ts        # 실행 관리자: 워커 풀, C++·Java 컴파일 캐시, node.js 깊은 재귀 전환
 │  ├─ clients.ts / sandbox-client.ts # 실행·컴파일 워커 연결 / sandbox 페이지 연결
 │  ├─ watchdog.ts    # 실행 시간 제한 (준비 시간과 실행 시간을 따로)
 │  ├─ worker.ts      # 실행 워커 진입점
@@ -131,6 +141,7 @@ npm install
 npm run build      # dist/ 생성
 npm run watch      # 변경 감시 빌드
 npm test           # node --test
+npm run test:java  # OpenJDK와 TeaVM 실행 결과 비교 (JDK 11 이상)
 npm run typecheck
 npm run lint
 npm run package    # 웹 스토어용 zip (release/)

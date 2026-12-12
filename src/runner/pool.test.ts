@@ -109,3 +109,105 @@ test('워커가 죽으면 내부 오류로 알리고 그 워커는 버린다', a
     assert.deepEqual([result.status, result.message], ['internal-error', 'memory']);
     assert.equal(fakes[0].terminated, true);
 });
+
+test('워커가 실행을 시작하기 전에 멈추면 시간 초과 대신 실행기 오류', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { pool, fakes } = poolWith(1);
+    const run = pool.run(PY, { source: 'print(1)' }, '', 100);
+    await tick();
+    t.mock.timers.tick(90000);
+    const r = await run;
+    assert.equal(r.status, 'internal-error');
+    assert.equal(r.timeMs, 0);
+    assert.equal(fakes[0].terminated, true);
+});
+
+test('C++ 헤더 준비와 컴파일 도중 각각 중단해도 곧바로 다시 컴파일한다', async (t) => {
+    const workers: FakeWorker[] = [];
+    const old = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+    Object.defineProperty(globalThis, 'Worker', {
+        configurable: true,
+        value: class extends FakeWorker {
+            constructor() {
+                super();
+                workers.push(this);
+            }
+        },
+    });
+    t.after(() => {
+        if (old) Object.defineProperty(globalThis, 'Worker', old);
+        else Reflect.deleteProperty(globalThis, 'Worker');
+    });
+    const { pool } = poolWith(1);
+    const lang = { id: '84', label: 'C++17', runtime: 'cpp', cppStd: 'c++17' } as const;
+    const first = pool.compile(lang, '#include <bits/stdc++.h>\nint main(){}');
+    assert.equal(workers.length, 2);
+    pool.cancelAll();
+    assert.ok(workers.every((w) => w.terminated));
+    assert.equal((await first).ok, false);
+    assert.equal(workers[0].sent.length, 1);
+    const next = pool.compile(lang, 'int main(){}');
+    pool.cancelAll();
+    assert.equal((await next).ok, false);
+    const third = pool.compile(lang, 'int main(){}');
+    const fresh = workers.at(-1)!;
+    fresh.reply({
+        id: fresh.lastId,
+        type: 'compile',
+        ok: true,
+        artifact: new Uint8Array(),
+        diagnostics: '',
+    });
+    assert.equal((await third).ok, true);
+});
+
+test('다른 언어로 5분간 전환하면 워커를 해제하고 돌아오면 다시 준비한다', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { pool, fakes } = poolWith(1);
+    let released = 0;
+    const java = { id: '93', runtime: 'java', label: 'Java 11' } as const;
+    Object.defineProperty(pool, 'sandboxInstance', {
+        value: { prepareJava: async () => {}, releaseJava: () => released++ },
+    });
+    pool.warmUp(PY);
+    pool.warmUp(java);
+    t.mock.timers.tick(240000);
+    pool.warmUp(PY);
+    t.mock.timers.tick(300000);
+    assert.equal(released, 1);
+    assert.equal(fakes[0].terminated, false);
+    pool.warmUp(java);
+    t.mock.timers.tick(300000);
+    assert.equal(fakes[0].terminated, true);
+    pool.warmUp(PY);
+    assert.equal(fakes.length, 2);
+});
+
+test('Java는 준비 중인 컴파일과 최근 4개 결과를 버전별로 재사용하고 실패하면 다시 시도한다', async () => {
+    const pool = new RunnerPool(1);
+    const java = { id: '93', runtime: 'java', label: 'Java 11', javaRelease: '11' } as const;
+    let calls = 0;
+    Object.defineProperty(pool, 'sandbox', {
+        value: {
+            async compileJava(source: string) {
+                calls++;
+                return { ok: source !== 'bad', diagnostics: '' };
+            },
+        },
+    });
+    pool.warmUp(java, 'A');
+    const first = pool.compile(java, 'A');
+    await first;
+    assert.equal(calls, 1);
+    await pool.compile(java, 'B');
+    await pool.compile({ ...java, javaRelease: '8' }, 'A');
+    await pool.compile(java, 'C');
+    assert.equal(pool.compile(java, 'A'), first);
+    await pool.compile(java, 'D');
+    assert.equal(pool.compile(java, 'A'), first);
+    await pool.compile(java, 'B');
+    assert.equal(calls, 6);
+    await pool.compile(java, 'bad');
+    await pool.compile(java, 'bad');
+    assert.equal(calls, 8);
+});

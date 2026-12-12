@@ -21,7 +21,19 @@ JAVA_HOME=/path/to/jdk-25 tools/java/build.sh
 - teavm-javac 커밋 `0340fab`과 TeaVM `0.17.0-dev-7`로 고정되어 있습니다.
 - 작업 파일은 `.cache/java-build/`(git 제외)에 생깁니다. 끝나면 지워도 됩니다.
 
+## OpenJDK와 비교
+
+`java`와 `javac`가 PATH에 있는 상태에서 저장소 루트에서 `npm run test:java`를 실행합니다.
+CI에서는 Temurin 11을 사용합니다. 로컬에서 더 높은 버전의 JDK를 쓰면 `javac --release 11`로 컴파일하고 설치된 JVM에서 실행합니다.
+`test/Main.java`를 같은 입력으로 실행해 표준 출력과 예외 메시지를 대조하고, Java 11과 8을 오갈 때 API가 섞이지 않는지도 검사합니다.
+
 ## 패치
+
+- `teavm.patch`, `patch/UserReflection.java`
+  재빌드에는 curl과 unzip도 필요합니다. 고정한 TeaVM 버전의 소스 JAR에서 변경할 클래스만 가져옵니다.
+  javac가 만든 사용자 클래스의 메서드·생성자·필드를 TeaVM 리플렉션 정책에 등록하고, SDK를 교체할 때 이전 클래스 목록을 비웁니다.
+  WASM 코드 생성기는 배열 경계 검사 실패 시 인덱스와 길이를 예외에 전달합니다.
+  정수 나눗셈·나머지 연산과 ArrayList 경계 검사에도 메시지를 넣습니다. 직접 생성한 예외의 기본 생성자는 그대로 둡니다.
 
 - `patch/org/teavm/classlib/java/lang/TConsoleInputStream.java`
   TeaVM의 `System.in`은 항상 EOF를 던집니다. wasm import `webcoderStdin.read/available`로 입력을 읽게 바꿉니다.
@@ -61,10 +73,8 @@ JAVA_HOME=/path/to/jdk-25 tools/java/build.sh
 
 - 브라우저의 호출 스택 한계는 깊은 재귀 모드(`src/runner/deep-stack.ts`)로 넘깁니다. JSPI가 없는 브라우저(Chrome 136 이하)에서는 재귀 깊이가 약 4천~9천을 넘으면 `StackOverflowError`가 납니다.
 - 스레드는 TeaVM이 타이머로 이어 붙여 실행합니다. (한 번에 하나씩 실행되고, 스택 크기 지정은 의미가 없음)
-- TeaVM이 지원하지 않는 API(리플렉션 일부 등)는 컴파일되지 않을 수 있습니다.
-- 런타임이 직접 만드는 예외(`ArrayIndexOutOfBoundsException`, `NullPointerException`, `ArithmeticException`)와
-  클래스 라이브러리 일부(`ArrayList.get` 등)는 메시지가 없어서 `getMessage()`가 `null`입니다.
-  (JVM은 `Index 5 out of bounds for length 3`, `/ by zero` 등을 줌) 어디서 났는지는 스택 트레이스의 줄 번호로 알 수 있습니다.
+- 리플렉션은 컴파일 대상에 포함된 사용자 클래스 위주로 지원합니다. 런타임에 새 클래스를 읽거나 표준 라이브러리의 임의 멤버를 조회하는 데는 제약이 있습니다.
+- NullPointerException과 일부 표준 라이브러리 예외는 여전히 상세 메시지가 없을 수 있습니다.
 - 스택 트레이스의 클래스 라이브러리 프레임은 TeaVM 소스 기준이라 파일 이름이 `TArrayList.java`처럼 나옵니다.
 - javac 자체도 TeaVM으로 만든 것이라, 컴파일할 때 처리되는 실수 상수는 위 패치가 적용되지 않습니다.
   9자리 이상 float 리터럴(`16777217f`), 비정규수 double 리터럴(`2.5e-310`), `Double.MIN_NORMAL`, 문자열 `+`에 그대로 붙은

@@ -2,17 +2,9 @@
 import type { ProblemData } from '../shared/protocol.ts';
 import type { ResolvedLanguage, RuntimeKey } from '../shared/languages.ts';
 import type { CustomTest } from './storage.ts';
-import type { TestState, Verdict } from './tests-view.ts';
+import type { TestState } from './tests-view.ts';
 
 export type Stage = { kind: 'loading' | 'compiling' | 'running'; done?: number; total?: number };
-
-/** 마지막 "모두 실행" 결과 (제출 전 확인용) */
-export type LastRun = {
-    source: string;
-    languageId: string;
-    verdicts: Verdict[];
-    compileError: boolean;
-};
 
 export type Timing = { compileMs: number | null; firstLoad: boolean; runMs: number | null };
 
@@ -22,7 +14,7 @@ export const createState = () => ({
     languages: [] as ResolvedLanguage[],
     /** 지금 고른 언어 (에디터에 그 언어의 코드가 올라간 뒤에 바뀜) */
     current: null as ResolvedLanguage | null,
-    /** 소스 코드 공개 설정 (BOJ 폼에서 고른 것이 없으면 null: BOJ 기본값) */
+    /** 소스 코드 공개 설정 (선택된 값도 공개 옵션도 없으면 null) */
     codeOpenValue: null as string | null,
     customTests: [] as CustomTest[],
     testStates: new Map<string, TestState>(),
@@ -37,7 +29,6 @@ export const createState = () => ({
     cancelRequested: false,
     submitting: false,
     compileMessage: null as { kind: 'error' | 'warning'; text: string } | null,
-    lastRun: null as LastRun | null,
     /** 지금 보이는 테스트 결과를 만든 언어와 코드 (하나만 실행할 때 옛 결과를 지울지 판단) */
     resultsKey: null as string | null,
     /** 마지막 실행에 걸린 시간: 컴파일(C++, Java)과 예제 실행을 나눠 상태 줄에 보여 줍니다. */

@@ -1,6 +1,8 @@
 // 결과 패널: 예제·내 테스트 카드 목록과 상태 줄 (카드 하나의 모양은 tests-view.ts)
 import { judgeMemoryLimitMB, problemTimeLimitMs, type RuntimeKey } from '../shared/languages.ts';
+import type { Preview } from '../runner/output.ts';
 import type { CodeStore } from './code-store.ts';
+import { verdictSummary } from './decisions.ts';
 import { h } from './dom.ts';
 import type { CodeEditor } from './editor.ts';
 import type { Elements } from './elements.ts';
@@ -8,6 +10,7 @@ import { linkifyLocations } from './locations.ts';
 import { resultKeyOf, type SolverState } from './state.ts';
 import {
     renderTest,
+    showPreview,
     verdictOf,
     type JudgeContext,
     type TestCase,
@@ -109,8 +112,7 @@ export const createResultsView = (deps: {
                 t.id === id ? { ...t, ...patch } : t
             );
             // 입력이 바뀌면 그 결과는 더 이상 이 테스트의 결과가 아닙니다. (기대 출력만 바뀌면 다시 판정)
-            if (patch.input !== undefined && state.testStates.get(id)?.phase === 'done')
-                state.testStates.set(id, { phase: 'idle' });
+            if (patch.input !== undefined) state.testStates.delete(id);
             store.scheduleTestsSave();
             renderStatus();
         },
@@ -186,6 +188,15 @@ export const createResultsView = (deps: {
         const old = els.testList.querySelector(`[data-id="${CSS.escape(test.id)}"]`);
         if (old) old.replaceWith(renderCard(test));
         renderStatus();
+    };
+
+    const updatePreview = (id: string, output: Preview) => {
+        const s = state.testStates.get(id);
+        if (s?.phase !== 'running') return;
+        s.preview = output;
+        if (!isOpen(id)) return;
+        const card = els.testList.querySelector(`[data-id="${CSS.escape(id)}"]`);
+        if (card) showPreview(card, output);
     };
 
     const doneVerdicts = (): Verdict[] =>
@@ -264,24 +275,10 @@ export const createResultsView = (deps: {
                         custom ? `예제 ${samples}개 · 내 테스트 ${custom}개` : `예제 ${samples}개`
                     )
                 );
-            } else if (verdicts.every((v) => v === 'cancelled')) {
-                parts.push(h('span', { class: 'status-hint' }, '중단했습니다'));
             } else {
-                const judged = verdicts.filter((v) => v !== 'output' && v !== 'cancelled');
-                const passed = judged.filter((v) => v === 'pass').length;
-                if (judged.length === 0) parts.push(h('span', {}, '실행 완료'));
-                else if (passed === judged.length)
-                    parts.push(
-                        h(
-                            'span',
-                            { class: 'status-pass' },
-                            `✓ 모두 통과 (${passed}/${judged.length})`
-                        )
-                    );
-                else
-                    parts.push(
-                        h('span', { class: 'status-fail' }, `✕ ${passed}/${judged.length} 통과`)
-                    );
+                const total = (state.problem?.samples.length ?? 0) + state.customTests.length;
+                const summary = verdictSummary(verdicts, total);
+                parts.push(h('span', { class: summary.className }, summary.text));
                 const timing = timingText();
                 if (timing) parts.push(h('span', { class: 'status-sub' }, timing));
                 // 결과를 낸 뒤 코드를 고쳤으면, 이 결과가 지금 코드의 것이 아님을 알립니다.
@@ -318,6 +315,7 @@ export const createResultsView = (deps: {
         addTest,
         renderTests,
         renderOne,
+        updatePreview,
         renderStatus,
         doneVerdicts,
         stageBegan,

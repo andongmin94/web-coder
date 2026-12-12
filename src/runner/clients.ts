@@ -3,6 +3,7 @@
 // - CompilerWorker: 컴파일러 워커 (C++: YoWASP clang)
 // 워커는 밖에서 넘길 수 있어 테스트에서 가짜 워커로 확인합니다. (clients.test.ts)
 import type { CompilerRequest, CompilerResponse, WorkerResponse } from './types.ts';
+import { createPreview, type OnPreview } from './output.ts';
 import { createWatchdog } from './watchdog.ts';
 
 export const RUNNER_URL = 'runner-worker.js';
@@ -23,7 +24,7 @@ export type WorkerLike = {
 type Final<T> = Exclude<T, { type: 'started' } | { type: 'output' }>;
 /** 실행 중 받은 출력 (시간 초과 시 보여 줄 부분 출력) */
 export type Partial = { stdout: string; stderr: string };
-type TimedOut = { type: 'timeout'; partial: Partial };
+type TimedOut = { type: 'timeout'; partial: Partial } | { type: 'load-timeout' };
 
 export const partialOutput = (partial: Partial) => ({
     stdout: partial.stdout,
@@ -47,6 +48,7 @@ export class RunnerWorker {
             resolve: (r: Final<WorkerResponse> | null) => void;
             onStarted: () => void;
             partial: Partial;
+            preview?: ReturnType<typeof createPreview>;
         }
     >();
 
@@ -64,6 +66,7 @@ export class RunnerWorker {
                 if (e.data.reset) p.partial.stdout = p.partial.stderr = '';
                 p.partial.stdout += e.data.stdout;
                 p.partial.stderr += e.data.stderr;
+                p.preview?.update(p.partial, e.data.reset);
                 return;
             }
             this.pending.delete(e.data.id);
@@ -86,22 +89,31 @@ export class RunnerWorker {
      * 처음엔 loadTimeoutMs, 워커가 'started'를 알리면 그때부터 runTimeoutMs로 다시 잽니다.
      * 시간이 넘으면 그때까지 받은 출력과 함께 'timeout', 워커가 종료되면 null.
      */
-    request(message: Record<string, unknown>, loadTimeoutMs: number, runTimeoutMs: number) {
+    request(
+        message: Record<string, unknown>,
+        loadTimeoutMs: number,
+        runTimeoutMs: number,
+        onPreview?: OnPreview
+    ) {
         const id = this.nextId++;
         return new Promise<Final<WorkerResponse> | TimedOut | null>((resolve) => {
             const partial: Partial = { stdout: '', stderr: '' };
-            const watchdog = createWatchdog(loadTimeoutMs, runTimeoutMs, () => {
+            const preview = onPreview && createPreview(onPreview);
+            const watchdog = createWatchdog(loadTimeoutMs, runTimeoutMs, (phase) => {
                 this.pending.delete(id);
-                resolve({ type: 'timeout', partial });
+                preview?.stop();
+                resolve(phase === 'load' ? { type: 'load-timeout' } : { type: 'timeout', partial });
             });
             this.pending.set(id, {
                 resolve: (r) => {
+                    preview?.stop();
                     watchdog.stop();
                     resolve(r);
                 },
                 // 깊은 재귀 모드로 다시 실행할 때도 옵니다. (그때부터 다시 잼)
                 onStarted: () => watchdog.started(),
                 partial,
+                preview,
             });
             this.worker.postMessage({ ...message, id });
         });

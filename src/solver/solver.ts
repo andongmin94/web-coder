@@ -29,7 +29,6 @@ import { createRunController } from './run-controller.ts';
 import { setupSplit } from './split.ts';
 import { createState } from './state.ts';
 import { storage } from './storage.ts';
-import { autoPrune, touchProblem } from './storage-prune.ts';
 import { createSubmitFlow } from './submit-flow.ts';
 import { templateCursor } from './template-cursor.ts';
 import { setupTemplates, templateFor } from './templates.ts';
@@ -92,33 +91,58 @@ const languagePicker = setupLanguagePicker(els.languageSelect);
 // ── 언어 ─────────────────────────────────────────────────────────
 /** 언어를 빠르게 연달아 바꿀 때 늦게 끝난 앞의 전환을 버리기 위한 번호 */
 let switchSeq = 0;
+let preserveNativeSource = false;
 
 const switchLanguage = async (lang: ResolvedLanguage, initialCode?: string) => {
     const seq = ++switchSeq;
     state.switching = true;
+    els.submitButton.disabled = true;
+    submitFlow.closeConfirm();
     if (state.current) store.saveCodeNow();
     els.languageSelect.value = lang.id;
     languagePicker.refresh();
 
-    const saved = state.problemId ? await storage.getCode(state.problemId, lang.id) : undefined;
-    const code = initialCode ?? saved ?? (await templateFor(lang.runtime));
-    // 기다리는 사이 다른 언어로 또 바꿨으면 그쪽이 이깁니다.
-    // current는 새 코드를 에디터에 올린 뒤에 바꿉니다. 그 전에 바꾸면 에디터에 남은 이전 언어의 코드가
-    // 새 언어 이름으로 저장됩니다. (빠르게 두 번 바꿀 때 코드가 덮어써지던 문제)
+    let saved: string | undefined;
+    let code: string;
+    try {
+        saved =
+            initialCode ??
+            (state.problemId ? await storage.getCode(state.problemId, lang.id) : undefined);
+        code = saved ?? (await templateFor(lang.runtime));
+    } catch {
+        if (seq === switchSeq) {
+            els.languageSelect.value = state.current?.id ?? '';
+            languagePicker.refresh();
+            showToast('코드를 불러오지 못했습니다. 언어를 다시 선택해 주세요.', 'error');
+        }
+        return;
+    } finally {
+        if (seq === switchSeq) {
+            state.switching = false;
+            els.submitButton.disabled = state.submitting;
+        }
+    }
+    // 연속으로 전환하면 마지막 요청만 에디터와 제출 언어를 바꿉니다.
     if (seq !== switchSeq) return;
-    state.switching = false;
     state.current = lang;
-    store.codeLoaded(saved, code);
-    const fromTemplate = initialCode === undefined && saved === undefined;
+    const fromTemplate = saved === undefined;
     editor.load(
         code,
         RUNTIMES[lang.runtime],
         intelFor(lang),
         fromTemplate ? templateCursor(code) : undefined
     );
+    store.codeLoaded();
+    const heap = lang.runtime === 'java' || lang.runtime === 'javascript' ? ' · 힙 측정 불가' : '';
+    els.runtimeLabel.textContent = `제출 ${lang.label} · 로컬 ${RUNTIMES[lang.runtime].engine}${heap}`;
+    if (state.problemId && initialCode === undefined)
+        void storage
+            .setProblemLanguage(state.problemId, lang.id)
+            .catch(() => showToast('이 문제의 언어를 저장하지 못했습니다.', 'error'));
     void templates.updateTemplateMenu();
-    pool.warmUp(lang);
+    pool.warmUp(lang, code);
 
+    state.resultsKey = null;
     state.compileMessage = null;
     state.testStates.clear();
     state.lastTiming = null;
@@ -142,8 +166,11 @@ const init = async (data: {
     els.codeOpenSelect.replaceChildren(
         ...data.form.codeOpenOptions.map((o) => h('option', { value: o.value }, o.label))
     );
-    // BOJ 폼에서 고른 값이 없으면 아무것도 보내지 않아 BOJ의 기본값을 따릅니다. (첫 항목은 "공개"일 수 있음)
-    state.codeOpenValue = data.form.codeOpenValue ?? null;
+    // 백준에서 이미 고른 공개 범위를 우선하고, 선택이 없을 때만 공개로 시작합니다.
+    state.codeOpenValue =
+        data.form.codeOpenValue ??
+        data.form.codeOpenOptions.find((o) => /^(공개|public)$/i.test(o.label))?.value ??
+        null;
     if (state.codeOpenValue) els.codeOpenSelect.value = state.codeOpenValue;
     else els.codeOpenSelect.selectedIndex = -1;
     (els.codeOpenSelect.closest('.menu-row') as HTMLElement).hidden =
@@ -180,20 +207,22 @@ const init = async (data: {
 
     state.customTests = state.problemId ? await storage.getCustomTests(state.problemId) : [];
 
-    const prefs = await storage.getPrefs();
-    const choice = chooseInitialLanguage(state.languages, data.form, prefs.lastLanguageLabel);
+    const [prefs, previous] = await Promise.all([
+        storage.getPrefs(),
+        state.problemId ? storage.getProblemLanguage(state.problemId) : undefined,
+    ]);
+    const choice = chooseInitialLanguage(
+        state.languages,
+        data.form,
+        prefs.lastLanguageLabel,
+        previous
+    );
+    preserveNativeSource = choice.unsupportedSource;
     await switchLanguage(choice.language, choice.initialCode);
-    // 저장 공간 자동 관리: 연 문제를 기록하고, 하루 한 번 예산을 넘었으면 오래된 것부터 정리 (storage-prune.ts)
-    if (state.problemId) {
-        const problemId = state.problemId;
-        void touchProblem(problemId)
-            .then(() => autoPrune(problemId))
-            .catch(() => {});
-    }
     if (choice.unsupportedSource) {
         const label = data.form.languages.find((l) => l.id === data.form.selectedLanguageId)?.label;
         showToast(
-            `이 제출의 언어${label ? `(${label})` : ''}는 웹 코더에서 실행할 수 없어 저장해 둔 코드를 열었습니다.`
+            `이 제출의 언어${label ? `(${label})` : ''}는 지원하지 않습니다. 닫으면 백준의 원래 코드를 유지합니다.`
         );
     }
     if (data.notice) showToast(data.notice, 'error');
@@ -206,7 +235,7 @@ const restore = () => {
     // 편집한 코드를 원래 폼에 옮겨 둡니다. 그러지 않으면 원래 폼에 남은 옛 코드가 제출되거나,
     // 웹 코더를 다시 열 때 그 옛 코드가 저장해 둔 코드를 덮어씁니다.
     send(
-        state.current
+        state.current && !preserveNativeSource
             ? {
                   type: 'restore',
                   languageId: state.current.id,
@@ -219,7 +248,7 @@ const restore = () => {
 
 els.languageSelect.addEventListener('change', () => {
     const lang = state.languages.find((l) => l.id === els.languageSelect.value);
-    if (!lang) return;
+    if (!lang || state.submitting) return;
     // 사용자가 직접 고른 언어만 기억합니다. (그 언어가 없는 문제에서 자동으로 고른 언어가
     // 다른 문제의 기본 언어를 바꾸지 않게)
     void storage.updatePrefs({ lastLanguageLabel: lang.label });

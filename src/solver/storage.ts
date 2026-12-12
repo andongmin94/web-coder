@@ -6,7 +6,7 @@ export type Prefs = {
     problemRatio?: number;
     /** 결과 패널 너비 비율 (0~1) */
     resultsRatio?: number;
-    /** 에디터 테마 (themes.ts의 id, 없으면 시스템 설정을 따름) */
+    /** 에디터 테마 (themes.ts의 id, 없으면 VS Code Dark+) */
     editorTheme?: string;
     /** 에디터 글자 크기 (px) */
     editorFontSize?: number;
@@ -14,7 +14,7 @@ export type Prefs = {
     editorWrap?: boolean;
     /** 에디터 단축키 (없으면 VS Code) */
     editorKeymap?: 'vscode' | 'intellij' | 'visualstudio' | 'vim';
-    /** 에디터 글꼴 이름 (PC에 설치된 글꼴, 없으면 기본 목록) */
+    /** 에디터 글꼴 이름 (미설정 시 Consolas 우선, 빈 문자열은 내장 글꼴) */
     editorFont?: string;
     /** 문제 패널을 접어 두었는지 */
     problemCollapsed?: boolean;
@@ -48,6 +48,9 @@ export const storage = {
         prefsQueue = next.catch(() => {});
         return next;
     },
+
+    getProblemLanguage: (problemId: string) => get<string>(`language:${problemId}`),
+    setProblemLanguage: (problemId: string, id: string) => set(`language:${problemId}`, id),
 
     getCode: (problemId: string, languageId: string) =>
         get<string>(`code:${problemId}:${languageId}`),

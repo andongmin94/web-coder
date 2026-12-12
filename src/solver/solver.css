@@ -650,7 +650,7 @@ body.dragging .gutter {
 }
 
 #editor .cm-editor {
-    font-size: var(--editor-font-size, 14.5px);
+    font-size: var(--editor-font-size, 14px);
 }
 
 /* 들여쓰기 안내선 (indent-guides.ts): 들여쓰기 단위마다 옅은 세로선. 색은 글자색을 옅게 써서 테마를 따름 */
@@ -674,9 +674,9 @@ body.dragging .gutter {
     content: '';
 }
 
-/* 글꼴은 메뉴에서 고를 수 있습니다. (fonts.ts, 고르지 않으면 --mono) */
+/* 저장한 글꼴을 읽기 전에도 에디터에는 Consolas를 우선 적용합니다. */
 #editor .cm-scroller {
-    font-family: var(--editor-font, var(--mono));
+    font-family: var(--editor-font, Consolas, var(--mono));
     line-height: 1.6;
 }
 
@@ -848,6 +848,15 @@ textarea {
     bottom: calc(100% + 6px);
 }
 
+#runtime-label {
+    padding: 5px 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--fg-muted);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+}
+
 .results-head {
     display: flex;
     align-items: center;
@@ -1009,6 +1018,7 @@ textarea {
     color: var(--boj-wa);
 }
 
+.verdict-engine-error,
 .verdict-error {
     color: var(--boj-re);
 }

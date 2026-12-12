@@ -9,7 +9,11 @@ import { CPP_STACK_SIZE, type ProcessOutput } from './types.ts';
 const withoutStack = <T extends ProcessOutput>(output: T): T =>
     output.memoryBytes === undefined
         ? output
-        : { ...output, memoryBytes: Math.max(0, output.memoryBytes - CPP_STACK_SIZE) };
+        : {
+              ...output,
+              initialMemoryBytes: Math.max(0, (output.initialMemoryBytes ?? 0) - CPP_STACK_SIZE),
+              memoryBytes: Math.max(0, output.memoryBytes - CPP_STACK_SIZE),
+          };
 
 type Program = {
     module: WebAssembly.Module;

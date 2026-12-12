@@ -53,7 +53,7 @@ export const runNodeDeepWith = async (
     const elapsedMs = performance.now() - started;
     if (stackOverflow) output.stderr += DEEP_OVERFLOW_NOTE;
     // 선형 메모리 대부분이 미리 잡은 C 스택이라 node.js의 메모리 사용량과 비교할 수 없습니다.
-    return { ...output, memoryBytes: undefined, elapsedMs };
+    return { ...output, memoryGrowthOnly: true, elapsedMs };
 };
 
 /** 실행 전에 불러 둡니다. (불러오는 시간이 시간 제한에 들어가지 않게, worker.ts의 prepare에서 부름) */

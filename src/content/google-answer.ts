@@ -128,6 +128,18 @@ async function submitFollowup(question: string, count: number) {
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || sender.tab) return;
     const action = message?.type;
+    if (action === 'check-google-search') {
+        const url = new URL(location.href);
+        const q = searchQuery(url.searchParams.get('q') ?? '');
+        respond({
+            matches:
+                url.pathname === '/search' &&
+                url.searchParams.get('udm') === '50' &&
+                !!q &&
+                (q === message.root || q === message.current),
+        });
+        return;
+    }
     if (action !== 'read-google-answer' && action !== 'send-google-followup') return;
     const fromUser = action === 'send-google-followup';
     const root = fromUser ? message.query : (message.rootQuery ?? message.query);

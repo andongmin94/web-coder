@@ -82,15 +82,31 @@ async function handleSearch(sourceId: number, request: SearchRequest): Promise<S
 
     if (action === 'open-google-search') {
         const url = searchUrl(query);
-        const result =
-            resultId === undefined
-                ? await chrome.tabs.create({
-                      url,
-                      windowId: source.windowId,
-                      active: false,
-                      openerTabId: sourceId,
-                  })
-                : await chrome.tabs.update(resultId, { url });
+        // 탭 번호가 같아도 사용자가 다른 페이지나 다른 검색으로 이동했을 수 있습니다.
+        const canReuse =
+            resultId !== undefined &&
+            session &&
+            (
+                await chrome.tabs
+                    .sendMessage(
+                        resultId,
+                        {
+                            type: 'check-google-search',
+                            root: searchQuery(session.rootQuery ?? session.query),
+                            current: searchQuery(session.query),
+                        },
+                        { frameId: 0 }
+                    )
+                    .catch(() => null)
+            )?.matches === true;
+        const result = !canReuse
+            ? await chrome.tabs.create({
+                  url,
+                  windowId: source.windowId,
+                  active: false,
+                  openerTabId: sourceId,
+              })
+            : await chrome.tabs.update(resultId, { url });
         if (result?.id === undefined) return { error: 'Google 검색 탭을 열 수 없습니다.' };
         await chrome.storage.session.set({ [key]: { tabId: result.id, query } });
         return { ok: true };

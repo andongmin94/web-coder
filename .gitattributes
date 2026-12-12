@@ -1,0 +1,2 @@
+tools/java/build.sh text eol=lf
+tools/java/teavm.patch text eol=lf

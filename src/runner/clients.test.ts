@@ -52,6 +52,30 @@ test('깊은 재귀로 다시 실행하면(started가 또 옴) 출력을 비우�
     assert.deepEqual(await res, { type: 'timeout', partial: { stdout: 'second', stderr: '' } });
 });
 
+test('실시간 출력은 일부만 보여 주고 재시작과 종료 때 예약된 미리보기를 버린다', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const fake = new FakeWorker();
+    const worker = new RunnerWorker(fake);
+    const frames: string[] = [];
+    const run = worker.request(runMessage, 1000, 100, (data) =>
+        frames.push(data.stdout + '|' + data.stderr)
+    );
+    const id = fake.lastId;
+    fake.reply({ type: 'started', id });
+    const write = (stdout: string, stderr = '', reset = false) =>
+        fake.reply({ type: 'output', id, stdout, stderr, reset });
+    write('x'.repeat(6000), 'error');
+    assert.equal(frames[0], '…\n' + 'x'.repeat(4096) + '|error');
+    write('old');
+    write('', '', true);
+    write('new');
+    write('tail');
+    t.mock.timers.tick(90);
+    assert.equal(frames.at(-1), 'newtail|');
+    t.mock.timers.tick(10);
+    assert.deepEqual(await run, { type: 'timeout', partial: { stdout: 'newtail', stderr: '' } });
+});
+
 test('워커가 죽으면 기다리던 요청은 오류로 끝나고 다시 쓰지 않는다', async () => {
     const fake = new FakeWorker();
     const worker = new RunnerWorker(fake);

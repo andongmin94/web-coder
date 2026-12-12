@@ -1,0 +1,194 @@
+--- a/compiler/build.gradle
++++ b/compiler/build.gradle
+@@ -19,5 +19,6 @@
+     implementation project(":javac")
+     implementation project(":worker")
+     compileOnly libs.teavm.core
++    compileOnly "org.teavm:teavm-relocated-libs-hppc:${libs.versions.teavm.get()}"
+     implementation libs.teavm.tooling
+     implementation libs.teavm.bootstrap.compiler
+@@ -54,3 +55,9 @@
+ }
+
++// Use the patched generator before teavm-core when compiling javac to Wasm.
++tasks.named("generateWasmGC") {
++    def entries = classpath.from.toList()
++    classpath.setFrom(sourceSets.main.output.classesDirs, *entries)
++}
++
+ def classlibOutDir = project.layout.buildDirectory.dir("classlib")
+--- a/compiler/src/main/java/org/teavm/javac/Compiler.java
++++ b/compiler/src/main/java/org/teavm/javac/Compiler.java
+@@ -107,6 +107,7 @@ public final class Compiler {
+
+     @JSExport
+     public void setSdk(Int8Array content) throws IOException {
++        sdkFiles.clear();
+         try (var input = new ArchiveReader(new ByteArrayInputStream(content.copyToJavaArray()))) {
+             while (true) {
+                 var entry = input.readNext();
+@@ -258,6 +259,8 @@ public final class Compiler {
+             teavmCompiler.setClasslibResourceProvider(teavmClasslib);
+             teavmCompiler.setClassesResourceProvider(new MemoryResourceProvider(List.of(classFiles, outputFiles)));
+             teavmCompiler.setDebugInfo(true);
++            teavmCompiler.setPlugins(List.of(host -> ((org.teavm.vm.TeaVM) host)
++                    .addExtensionPolicyProvider(new UserReflection(outputFiles.keySet()))));
+         }
+         teavmCompiler.setMainClass(mainClass);
+         teavmCompiler.setOutputName(outputName);
+--- a/compiler/src/main/java/org/teavm/backend/wasm/generate/methods/WasmCodeGenerator.java
++++ b/compiler/src/main/java/org/teavm/backend/wasm/generate/methods/WasmCodeGenerator.java
+@@ -15,8 +15,8 @@
+  */
+ package org.teavm.backend.wasm.generate.methods;
+
+-import com.carrotsearch.hppc.IntHashSet;
+-import com.carrotsearch.hppc.IntStack;
++import org.teavm.hppc.IntHashSet;
++import org.teavm.hppc.IntStack;
+ import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.Comparator;
+@@ -1709,7 +1709,16 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
+                     .branch(block.list);
+         }
+
+-        generateThrowAioobe(block);
++        if (insn.getArray() != null) {
++            // Only the exceptional branch needs the index and length.
++            emitLocals(block, insn.getIndex(), insn.getArray()).arrayLength();
++            block.call(context.functions().forStaticMethod(new MethodReference(
++                    org.teavm.backend.wasm.runtime.WasmGCSupport.class, "aiiobe",
++                    int.class, int.class, ArrayIndexOutOfBoundsException.class)));
++            block.throw_(context.getExceptionTag());
++        } else {
++            generateThrowAioobe(block);
++        }
+
+         var indexConstant = constants[insn.getIndex().getIndex()];
+         if (indexConstant != null) {
+--- a/compiler/src/main/java/org/teavm/backend/wasm/dependencies/WasmGCDependencies.java
++++ b/compiler/src/main/java/org/teavm/backend/wasm/dependencies/WasmGCDependencies.java
+@@ -115,6 +115,8 @@ public class WasmGCDependencies {
+     }
+
+     private void contributeExceptionUtils() {
++        analyzer.linkMethod(new MethodReference(WasmGCSupport.class, "aiiobe",
++                int.class, int.class, ArrayIndexOutOfBoundsException.class)).use();
+         analyzer.linkMethod(new MethodReference(WasmGCSupport.class, "npe", NullPointerException.class))
+                 .use();
+         analyzer.linkMethod(new MethodReference(WasmGCSupport.class, "aiiobe", ArrayIndexOutOfBoundsException.class))
+--- a/compiler/src/main/java/org/teavm/backend/wasm/runtime/WasmGCSupport.java
++++ b/compiler/src/main/java/org/teavm/backend/wasm/runtime/WasmGCSupport.java
+@@ -32,8 +32,12 @@ public class WasmGCSupport {
+         return new ArrayIndexOutOfBoundsException();
+     }
+
++    public static ArrayIndexOutOfBoundsException aiiobe(int index, int length) {
++        return new ArrayIndexOutOfBoundsException("Index " + index + " out of bounds for length " + length);
++    }
++
+     public static ArithmeticException ae() {
+-        return new ArithmeticException();
++        return new ArithmeticException("/ by zero");
+     }
+
+     public static ClassCastException cce() {
+--- a/webcoder-rt/org/teavm/classlib/java/util/TArrayList.java
++++ b/webcoder-rt/org/teavm/classlib/java/util/TArrayList.java
+@@ -218,13 +218,13 @@ public class TArrayList<E> extends TAbstractList<E> implements TCloneable, TSeri
+
+     private void checkIndex(int index) {
+         if (index < 0 || index >= size) {
+-            throw new TIndexOutOfBoundsException();
++            throw new TIndexOutOfBoundsException("Index " + index + " out of bounds for length " + size);
+         }
+     }
+
+     private void checkIndexForAdd(int index) {
+         if (index < 0 || index > size) {
+-            throw new TIndexOutOfBoundsException();
++            throw new TIndexOutOfBoundsException("Index: " + index + ", Size: " + size);
+         }
+     }
+
+--- a/compiler/src/main/java/org/teavm/model/transformation/BoundCheckInsertion.java
++++ b/compiler/src/main/java/org/teavm/model/transformation/BoundCheckInsertion.java
+@@ -15,10 +15,10 @@
+  */
+ package org.teavm.model.transformation;
+
+-import com.carrotsearch.hppc.IntArrayList;
+-import com.carrotsearch.hppc.IntHashSet;
+-import com.carrotsearch.hppc.IntSet;
+-import com.carrotsearch.hppc.cursors.IntCursor;
++import org.teavm.hppc.IntArrayList;
++import org.teavm.hppc.IntHashSet;
++import org.teavm.hppc.IntSet;
++import org.teavm.hppc.cursors.IntCursor;
+ import java.util.Arrays;
+ import org.teavm.dependency.DependencyAnalyzer;
+ import org.teavm.model.BasicBlock;
+@@ -34,7 +34,6 @@ import org.teavm.model.instructions.BinaryOperation;
+ import org.teavm.model.instructions.BoundCheckInstruction;
+ import org.teavm.model.instructions.BranchingInstruction;
+ import org.teavm.model.instructions.ConstructArrayInstruction;
+-import org.teavm.model.instructions.ConstructInstruction;
+ import org.teavm.model.instructions.GetElementInstruction;
+ import org.teavm.model.instructions.IntegerConstantInstruction;
+ import org.teavm.model.instructions.InvocationType;
+@@ -51,8 +50,9 @@ import org.teavm.model.util.DominatorWalkerContext;
+ import org.teavm.model.util.PhiUpdater;
+
+ public class BoundCheckInsertion {
+-    private static final MethodReference AIOOBE_CONSTRUCTOR = new MethodReference(
+-            ArrayIndexOutOfBoundsException.class, "<init>", void.class);
++    private static final MethodReference AIOOBE = new MethodReference(
++            org.teavm.backend.wasm.runtime.WasmGCSupport.class, "aiiobe",
++            int.class, int.class, ArrayIndexOutOfBoundsException.class);
+
+     public static void contributeDependencies(DependencyAnalyzer dependencyAnalyzer) {
+         dependencyAnalyzer.setArrayBoundsChecked(true);
+@@ -397,21 +397,22 @@ public class BoundCheckInsertion {
+             markAsNonNegative(index);
+
+             if (error) {
+-                var constructInsn = new ConstructInstruction();
+-                constructInsn.setType(ArrayIndexOutOfBoundsException.class.getName());
+-                constructInsn.setReceiver(instruction.getProgram().createVariable());
+-                constructInsn.setLocation(instruction.getLocation());
+-                instruction.insertPrevious(constructInsn);
++                var length = new ArrayLengthInstruction();
++                length.setArray(arrayVar);
++                length.setReceiver(instruction.getProgram().createVariable());
++                length.setLocation(instruction.getLocation());
++                instruction.insertPrevious(length);
+
+                 var initInsn = new InvokeInstruction();
+                 initInsn.setType(InvocationType.SPECIAL);
+-                initInsn.setMethod(AIOOBE_CONSTRUCTOR);
+-                initInsn.setInstance(constructInsn.getReceiver());
++                initInsn.setMethod(AIOOBE);
++                initInsn.setArguments(indexVar, length.getReceiver());
++                initInsn.setReceiver(instruction.getProgram().createVariable());
+                 initInsn.setLocation(instruction.getLocation());
+                 instruction.insertPrevious(initInsn);
+
+                 var throwInsn = new RaiseInstruction();
+-                throwInsn.setException(constructInsn.getReceiver());
++                throwInsn.setException(initInsn.getReceiver());
+                 throwInsn.setLocation(instruction.getLocation());
+                 instruction.insertPrevious(throwInsn);
+
+@@ -425,9 +426,8 @@ public class BoundCheckInsertion {
+                 if (lower) {
+                     boundCheck.setLower(true);
+                 }
+-                if (upper) {
+-                    boundCheck.setArray(arrayVar);
+-                }
++                // A lower-bound failure also needs the array length for the message.
++                boundCheck.setArray(arrayVar);
+                 boundCheck.setIndex(indexVar);
+                 boundCheck.setReceiver(indexVar);
+                 boundCheck.setLocation(instruction.getLocation());

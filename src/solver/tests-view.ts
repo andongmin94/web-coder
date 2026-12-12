@@ -7,7 +7,7 @@ import {
     type ToleranceMode,
     normalizeOutput,
 } from '../judge/judge.ts';
-import { OUTPUT_LIMIT } from '../runner/output.ts';
+import { OUTPUT_LIMIT, type Preview } from '../runner/output.ts';
 import type { RunResult } from '../runner/types.ts';
 import { h } from './dom.ts';
 import { linkifyLocations } from './locations.ts';
@@ -23,11 +23,19 @@ export type TestCase = {
 export type TestState =
     | { phase: 'idle' }
     | { phase: 'queued' }
-    | { phase: 'running' }
+    | { phase: 'running'; preview?: Preview }
     | { phase: 'skipped' }
     | { phase: 'done'; result: RunResult };
 
-export type Verdict = 'pass' | 'fail' | 'output' | 'error' | 'timeout' | 'olimit' | 'cancelled';
+export type Verdict =
+    | 'pass'
+    | 'fail'
+    | 'output'
+    | 'engine-error'
+    | 'error'
+    | 'timeout'
+    | 'olimit'
+    | 'cancelled';
 
 /** 판정에 필요한 문제 정보 */
 export type JudgeContext = {
@@ -48,7 +56,8 @@ const usesTolerance = (test: TestCase, judge: JudgeContext) =>
 export const verdictOf = (test: TestCase, result: RunResult, judge: JudgeContext): Verdict => {
     if (result.status === 'cancelled') return 'cancelled';
     if (result.status === 'timeout') return 'timeout';
-    if (result.status === 'internal-error' || result.status === 'runtime-error') return 'error';
+    if (result.status === 'internal-error') return 'engine-error';
+    if (result.status === 'runtime-error') return 'error';
     if (result.output.truncated) return 'olimit';
     if (!test.expected.trim() || judge.interactive) return 'output';
     if (usesTolerance(test, judge))
@@ -72,6 +81,7 @@ const VERDICT_TEXT: Record<Verdict, string> = {
     pass: '통과',
     fail: '틀렸습니다',
     output: '실행됨',
+    'engine-error': '실행기 오류',
     error: '런타임 에러',
     timeout: '시간 초과',
     olimit: '출력 초과',
@@ -107,6 +117,39 @@ const MAX_LINES = 400;
 const MB = 1024 * 1024;
 const formatMemory = (bytes: number) =>
     bytes >= 100 * MB ? `${Math.round(bytes / MB)}MB` : `${(bytes / MB).toFixed(1)}MB`;
+
+export const memoryUsage = (output: RunResult['output'], limitMB: number | null) => {
+    const { memoryBytes: bytes, initialMemoryBytes: initial, memoryGrowthOnly } = output;
+    if (bytes === undefined) return null;
+    const growth = Math.max(0, bytes - (initial ?? 0));
+    const limit = !memoryGrowthOnly && limitMB ? limitMB * MB : null;
+    return {
+        label: memoryGrowthOnly ? '+' + formatMemory(growth) : formatMemory(bytes),
+        note:
+            initial === undefined
+                ? ''
+                : memoryGrowthOnly
+                  ? `QuickJS 선형 메모리 증가량 +${formatMemory(growth)} · 고정 예약 영역이 커서 제한과 비교하지 않습니다.`
+                  : `WASM 초기 ${formatMemory(initial)} · 실행 중 +${formatMemory(growth)} (할당량 기준)`,
+        warning:
+            !limit || bytes < limit * 0.9
+                ? ''
+                : `메모리 추정치가 백준 제한 ${limitMB}MB${bytes > limit ? '를 넘었습니다.' : '의 90% 이상입니다.'}`,
+    };
+};
+
+/** 실행 중인 카드의 텍스트만 바꿔 입력 칸과 스크롤을 유지합니다. */
+export const showPreview = (card: Element, output: Preview) => {
+    for (const name of ['stdout', 'stderr'] as const) {
+        const block = card.querySelector<HTMLElement>('.live-' + name);
+        if (!block) continue;
+        const pre = block.querySelector('pre')!;
+        const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+        block.hidden = !output[name];
+        pre.textContent = output[name];
+        if (atEnd) pre.scrollTop = pre.scrollHeight;
+    }
+};
 
 /**
  * 이보다 큰 입력·출력은 앞부분만 보여 줍니다. 수 MB를 그대로 textarea·pre에 넣으면
@@ -293,8 +336,7 @@ export const renderTest = (
     // 끝까지 돌았지만 BOJ 제한보다 오래 걸린 경우 (로컬은 채점 서버보다 느려서 판정은 바꾸지 않고 알리기만 함)
     let slow = false;
     // 메모리도 BOJ 제한을 넘었으면 알리기만 합니다. (로컬 측정은 wasm 선형 메모리 기준 근삿값)
-    let memory: number | null = null;
-    let heavy = false;
+    let memory: ReturnType<typeof memoryUsage> = null;
 
     switch (state.phase) {
         case 'idle':
@@ -319,14 +361,10 @@ export const renderTest = (
                 { class: `test-verdict verdict-${verdict}` },
                 VERDICT_TEXT[verdict]
             );
-            if (verdict !== 'timeout' && verdict !== 'cancelled') {
+            if (verdict !== 'timeout' && verdict !== 'cancelled' && verdict !== 'engine-error') {
                 time = `${Math.round(state.result.timeMs)}ms`;
                 slow = judgeLimitMs !== null && state.result.timeMs > judgeLimitMs;
-                memory = state.result.output.memoryBytes ?? null;
-                heavy =
-                    memory !== null &&
-                    judge.memoryLimitMB !== null &&
-                    memory > judge.memoryLimitMB * MB;
+                memory = memoryUsage(state.result.output, judge.memoryLimitMB);
             }
             break;
     }
@@ -345,16 +383,16 @@ export const renderTest = (
             verdictText,
             // 접혀 있을 때 입력 첫 줄을 미리 보여 줍니다.
             h('span', { class: 'test-preview' }, open ? '' : inputPreview(test.input)),
-            h('span', { class: `test-time ${slow || heavy ? 'is-slow' : ''}` }, [
+            h('span', { class: `test-time ${slow || memory?.warning ? 'is-slow' : ''}` }, [
                 time ?? '',
-                memory !== null && time ? ` · ${formatMemory(memory)}` : '',
+                memory && time ? ` · ${memory.label}` : '',
             ]),
             h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›'),
         ]
     );
 
     const card = h('article', {
-        class: `test ${open ? 'open' : ''} ${verdict && isBadVerdict(verdict) ? 'is-fail' : ''}`,
+        class: `test ${open ? 'open' : ''} ${verdict && (isBadVerdict(verdict) || verdict === 'engine-error') ? 'is-fail' : ''}`,
         'data-id': test.id,
     });
     card.append(row);
@@ -391,10 +429,12 @@ export const renderTest = (
                 ...diffBlocks(
                     test.expected,
                     stdout,
-                    tolerance === null ? undefined : (a, e) => isSameWithTolerance(a, e, tolerance)
+                    tolerance === null
+                        ? undefined
+                        : (a, e) => isSameWithTolerance(a, e, tolerance, judge.toleranceMode)
                 )
             );
-        } else if (verdict !== 'cancelled') {
+        } else if (verdict !== 'cancelled' && verdict !== 'engine-error') {
             if (test.kind === 'sample' && verdict !== 'pass')
                 body.append(plainBlock('출력', test.expected));
             body.append(
@@ -408,7 +448,7 @@ export const renderTest = (
                     linkifyLocations(stderr.replace(/\n$/, ''), callbacks.onJumpToSource)
                 )
             );
-        if (verdict === 'error' && state.result.message)
+        if ((verdict === 'error' || verdict === 'engine-error') && state.result.message)
             body.append(h('p', { class: 'io-note' }, state.result.message));
         if (verdict === 'error' && !stderr.trim() && !state.result.message) {
             body.append(h('p', { class: 'io-note' }, `종료 코드 ${state.result.output.exitCode}`));
@@ -433,16 +473,8 @@ export const renderTest = (
             );
         }
         if (state.result.notice) body.append(h('p', { class: 'io-note' }, state.result.notice));
-        if (heavy && memory !== null && judge.memoryLimitMB !== null) {
-            body.append(
-                h(
-                    'p',
-                    { class: 'io-note io-note-warn' },
-                    `메모리를 약 ${formatMemory(memory)} 썼습니다. 이 문제의 메모리 제한은 ` +
-                        `${judge.memoryLimitMB}MB라서 백준에서 메모리 초과가 날 수 있습니다.`
-                )
-            );
-        }
+        if (memory?.note) body.append(h('p', { class: 'io-note' }, memory.note));
+        if (memory?.warning) body.append(h('p', { class: 'io-note io-note-warn' }, memory.warning));
         if ((verdict === 'pass' || verdict === 'fail') && usesTolerance(test, judge)) {
             body.append(
                 h(
@@ -462,6 +494,19 @@ export const renderTest = (
             );
     } else if (test.kind === 'sample') {
         body.append(plainBlock('출력', test.expected));
+    }
+
+    if (state.phase === 'running') {
+        for (const [name, label] of [
+            ['stdout', '내 출력 · 실시간'],
+            ['stderr', '표준 에러 · 실시간'],
+        ] as const) {
+            const block = plainBlock(label, '');
+            block.classList.add('live-' + name);
+            block.hidden = true;
+            body.append(block);
+        }
+        if (state.preview) showPreview(body, state.preview);
     }
 
     // 카드 아래 동작: 이것만 실행 · 복제(예제) / 삭제(내 테스트)

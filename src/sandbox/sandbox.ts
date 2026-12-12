@@ -13,9 +13,9 @@ import type {
     SandboxRunResponse,
 } from './protocol.ts';
 import type { CompilerResponse, ProcessOutput } from '../runner/types.ts';
-import type { JavaCheckDiagnostic } from './java-compiler-worker.ts';
+import type { JavaCheckDiagnostic } from './java-compiler.ts';
 import { createWatchdog } from '../runner/watchdog.ts';
-import { OUTPUT_RULES } from '../runner/output.ts';
+import { createPreview, OUTPUT_RULES } from '../runner/output.ts';
 
 const LOAD_TIMEOUT_MS = 30_000;
 const COMPILE_TIMEOUT_MS = 120_000;
@@ -84,9 +84,11 @@ const startRun = (req: Extract<SandboxRequest, { type: 'run' }>) => {
     const partial = { stdout: '', stderr: '' };
     const partialOutput = (): ProcessOutput => ({ ...partial, exitCode: -1, truncated: false });
 
+    const preview = createPreview((output) => reply({ kind: 'preview', id: req.id, ...output }));
     const finish: Finish = (result) => {
         if (done) return;
         done = true;
+        preview.stop();
         watchdog.stop();
         worker.terminate();
         running.delete(req.id);
@@ -112,6 +114,7 @@ const startRun = (req: Extract<SandboxRequest, { type: 'run' }>) => {
             if (data.reset) partial.stdout = partial.stderr = '';
             partial.stdout += data.stdout;
             partial.stderr += data.stderr;
+            preview.update(partial, data.reset);
             return;
         }
         if (data.type === 'error') {
@@ -256,6 +259,13 @@ window.addEventListener('message', (event: MessageEvent<SandboxRequest>) => {
             break;
         case 'java-check':
             void checkJava(req);
+            break;
+        case 'release-java':
+            compiler?.terminate();
+            compiler = null;
+            javaAssets = null;
+            for (const resolve of compiles.values()) resolve(null);
+            compiles.clear();
             break;
         case 'cancel':
             // 기다리던 실행부터 빼야, 실행 중인 것을 끝낼 때 기다리던 것이 새로 시작되지 않습니다.

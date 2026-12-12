@@ -1,5 +1,5 @@
 import type { ProcessOutput, RunStatus } from '../runner/types.ts';
-import type { JavaCheckDiagnostic } from './java-compiler-worker.ts';
+import type { JavaCheckDiagnostic } from './java-compiler.ts';
 
 /**
  * 솔버 → sandbox 페이지.
@@ -34,6 +34,7 @@ export type SandboxRequest =
       }
     | { type: 'java-compile'; id: number; source: string; release: string }
     | { type: 'java-check'; id: number; source: string; release: string }
+    | { type: 'release-java' }
     | { type: 'cancel' };
 
 export type SandboxRunResponse = {
@@ -63,6 +64,7 @@ export type SandboxCheckResponse = {
 
 export type SandboxResponse =
     | { kind: 'ready' }
+    | { kind: 'preview'; id: number; stdout: string; stderr: string }
     | SandboxRunResponse
     | SandboxCompileResponse
     | SandboxCheckResponse;

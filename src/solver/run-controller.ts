@@ -36,7 +36,7 @@ export const createRunController = (deps: {
         const busy = next !== null;
         els.runButton.hidden = busy;
         els.stopButton.hidden = !busy;
-        els.languageSelect.disabled = busy;
+        els.languageSelect.disabled = busy || state.submitting;
         results.renderStatus();
     };
 
@@ -94,7 +94,6 @@ export const createRunController = (deps: {
                 state.compileMessage = { kind: 'error', text: compiled.diagnostics };
                 // 컴파일이 안 되면 어떤 테스트도 돌 수 없습니다.
                 for (const t of all) state.testStates.set(t.id, { phase: 'skipped' });
-                state.lastRun = { source, languageId: lang.id, verdicts: [], compileError: true };
                 return;
             }
             if (needsCompile) state.warmed.add(lang.runtime);
@@ -118,33 +117,37 @@ export const createRunController = (deps: {
             const runStarted = performance.now();
             await Promise.all(
                 tests.map(async (test) => {
+                    // 컴파일을 기다리는 동안 입력을 바꾸거나 삭제한 테스트는 건너뜁니다.
+                    if (state.testStates.get(test.id)?.phase !== 'queued') {
+                        done++;
+                        return;
+                    }
                     state.testStates.set(test.id, { phase: 'running' });
                     results.renderOne(test);
                     const result = await pool.run(
                         lang,
                         { source, artifact: compiled.artifact },
                         test.input,
-                        timeout
+                        timeout,
+                        (output) => results.updatePreview(test.id, output)
                     );
-                    state.testStates.set(test.id, { phase: 'done', result });
                     state.warmed.add(lang.runtime);
-                    const verdict = verdictOf(test, result, results.judgeContext());
-                    // 실패한 테스트는 접어 두었더라도 펼쳐서 보여 줍니다.
-                    if (isBadVerdict(verdict)) results.setOpen(test.id, true);
                     state.stage = { kind: 'running', done: ++done, total: tests.length };
-                    results.renderOne(test);
+                    // 실행 중 바뀐 입력에는 이전 결과를 붙이지 않습니다. 기대 출력은 최신 값으로 판정합니다.
+                    const current = results.allTests().find((t) => t.id === test.id);
+                    if (!current || current.input !== test.input) {
+                        state.testStates.delete(test.id);
+                        return;
+                    }
+                    state.testStates.set(test.id, { phase: 'done', result });
+                    const verdict = verdictOf(current, result, results.judgeContext());
+                    if (isBadVerdict(verdict) || verdict === 'engine-error')
+                        results.setOpen(test.id, true);
+                    results.renderOne(current);
                 })
             );
             // 예제는 병렬로 돌므로 모든 예제가 끝날 때까지의 시간 (런타임을 처음 불러오는 시간 포함)
             timing.runMs = performance.now() - runStarted;
-            // 하나만 돌린 결과로는 "예제를 모두 통과했는지" 알 수 없으므로 제출 전 확인 기준은 바꾸지 않습니다.
-            if (!only)
-                state.lastRun = {
-                    source,
-                    languageId: lang.id,
-                    verdicts: results.doneVerdicts(),
-                    compileError: false,
-                };
         } catch (error) {
             showToast(error instanceof Error ? error.message : String(error), 'error');
         } finally {

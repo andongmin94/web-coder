@@ -20,6 +20,7 @@ test('백그라운드 검색은 각 편집기의 결과 탭에서 현재 검색�
     let listener: Listener;
     let nextId = 10;
     let answer: unknown;
+    let sameSearch = true;
     const create = t.mock.fn(async (options: chrome.tabs.CreateProperties) => {
         assert.equal(options.active, false);
         const tab = { id: nextId++, windowId: options.windowId!, splitViewId: -1 };
@@ -35,6 +36,7 @@ test('백그라운드 검색은 각 편집기의 결과 탭에서 현재 검색�
             _message: { type: string; query: string },
             _options: { frameId: number }
         ) => {
+            if (_message.type === 'check-google-search') return { matches: sameSearch };
             if (answer === undefined) throw Error('Receiving end does not exist.');
             return answer;
         }
@@ -113,6 +115,12 @@ test('백그라운드 검색은 각 편집기의 결과 탭에서 현재 검색�
         { url: 'https://www.google.com/search?udm=50&q=C%2B%2B' },
     ]);
 
+    assert.deepEqual(sendMessage.mock.calls[0].arguments[1], {
+        type: 'check-google-search',
+        root: 'Java IO',
+        current: 'Java IO',
+    });
+    sendMessage.mock.resetCalls();
     assert.deepEqual(await read('Java IO'), {});
     assert.equal(sendMessage.mock.callCount(), 0);
     assert.deepEqual(await read('C++'), {});
@@ -211,4 +219,9 @@ test('백그라운드 검색은 각 편집기의 결과 탭에서 현재 검색�
     assert.deepEqual(await read(), { unavailable: true });
     await open('fresh');
     assert.equal(create.mock.callCount(), 4);
+    sameSearch = false;
+    const before = update.mock.callCount();
+    await open('after navigation');
+    assert.equal(create.mock.callCount(), 5);
+    assert.equal(update.mock.callCount(), before);
 });

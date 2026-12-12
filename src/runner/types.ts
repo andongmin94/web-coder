@@ -24,6 +24,10 @@ export type ProcessOutput = {
     truncated: boolean;
     /** 실행이 끝났을 때의 메모리 사용량 (wasm 선형 메모리 기준, 잴 수 없으면 없음) */
     memoryBytes?: number;
+    /** 실행 직전 WASM 선형 메모리 크기. C++은 예약 스택을 둘 다 제외합니다. */
+    initialMemoryBytes?: number;
+    /** QuickJS 등 고정 예약 영역이 큰 실행기는 BOJ 한도와 비교하지 않습니다. */
+    memoryGrowthOnly?: boolean;
     /** 브라우저(V8)의 호출 스택 한계로 끝났는지. node.js는 이때 깊은 재귀 모드로 다시 실행합니다. */
     stackOverflow?: boolean;
 };

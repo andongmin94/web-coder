@@ -249,6 +249,7 @@ export const runWasi = async (
     deepRunner?.install(imports);
     const instance = await WebAssembly.instantiate(module, imports as WebAssembly.Imports);
     memoryOf = () => (instance.exports.memory as WebAssembly.Memory).buffer;
+    const initialMemoryBytes = memoryOf().byteLength;
     let exitCode: number;
     let resultFS: WASIFS = fs;
     let stackOverflow = false;
@@ -309,6 +310,7 @@ export const runWasi = async (
         stderr: out.stderr,
         exitCode,
         truncated: out.truncated,
+        initialMemoryBytes,
         memoryBytes: memoryOf().byteLength,
         fs: resultFS,
         stackOverflow,

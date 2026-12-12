@@ -26,7 +26,7 @@ import { lineNumberMouseDown } from './line-select.ts';
 import { languageExtension } from './syntax.ts';
 import { formatContext } from './format.ts';
 import { searchBox } from './search-box.ts';
-import { AUTO_THEME, editorThemeExtension } from './themes.ts';
+import { DEFAULT_THEME, editorThemeExtension } from './themes.ts';
 
 /**
  * 글자를 고르는 동안에는 현재 줄 배경을 끕니다. (VS Code처럼) 대부분의 테마는 현재 줄 색이 불투명해서,
@@ -57,7 +57,7 @@ export class CodeEditor {
     private readonly wrapSlot = new Compartment();
     private readonly keymapSlot = new Compartment();
     private keymapName: KeymapName = 'vscode';
-    private theme = AUTO_THEME;
+    private theme = DEFAULT_THEME;
     private wrap = true;
     private readonly darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
     private languageExt: Extension = [];
@@ -136,7 +136,8 @@ export class CodeEditor {
                 highlightActiveLine(),
                 activeLineYieldsToSelection,
                 indentGuides,
-                highlightSelectionMatches(),
+                // 들여쓰기를 드래그할 때 다른 줄의 공백까지 선택된 것처럼 보이지 않게 합니다.
+                highlightSelectionMatches({ wholeWords: true }),
                 // IntelliJ처럼: 커서가 놓인 이름의 사용처를 칠하고, 마지막 줄 아래로도 스크롤
                 highlightUsages,
                 scrollPastEnd(),

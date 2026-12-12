@@ -1,5 +1,6 @@
 // sandbox 페이지(eval 허용) 연결: JavaScript 실행, Java 컴파일·실행·실시간 진단 (pool.ts가 씀)
 // sandbox 페이지는 확장 리소스를 직접 못 읽어서 Java 컴파일러 파일을 여기서 읽어 넘깁니다.
+import type { OnPreview } from './output.ts';
 import { fetchAsset } from '../shared/assets.ts';
 import { JAVA_RELEASES } from '../shared/languages.ts';
 import type {
@@ -34,6 +35,7 @@ export class Sandbox {
     private cancelSeq = 0;
     private javaAssetsSent: Promise<void> | null = null;
     private nextId = 1;
+    private previews = new Map<number, OnPreview>();
     private pending = new Map<
         number,
         (r: SandboxRunResponse | SandboxCompileResponse | SandboxCheckResponse) => void
@@ -55,6 +57,10 @@ export class Sandbox {
             if (e.source !== this.frame.contentWindow) return;
             if (e.data.kind === 'ready') {
                 markReady();
+                return;
+            }
+            if (e.data.kind === 'preview') {
+                this.previews.get(e.data.id)?.({ stdout: e.data.stdout, stderr: e.data.stderr });
                 return;
             }
             const resolve = this.pending.get(e.data.id);
@@ -85,18 +91,19 @@ export class Sandbox {
     /** Java 컴파일러 파일을 읽어 sandbox로 넘깁니다. (sandbox는 확장 리소스를 직접 못 읽음) */
     prepareJava() {
         this.javaAssetsSent ??= (async () => {
-            if (!(await this.waitReady())) throw new Error('sandbox 페이지를 불러오지 못했습니다.');
             const read = async (path: string) => {
                 const response = await fetchAsset(path);
                 if (!response.ok) throw new Error(`${path}를 불러오지 못했습니다.`);
                 return response.arrayBuffer();
             };
             const releases = Object.keys(JAVA_ASSETS.sdks);
-            const [wasm, classlib, ...sdkList] = await Promise.all([
+            const [ready, wasm, classlib, ...sdkList] = await Promise.all([
+                this.waitReady(),
                 read(JAVA_ASSETS.wasm),
                 read(JAVA_ASSETS.classlib),
                 ...releases.map((r) => read(JAVA_ASSETS.sdks[r])),
             ]);
+            if (!ready) throw new Error('sandbox 페이지를 불러오지 못했습니다.');
             const sdks = Object.fromEntries(releases.map((r, i) => [r, sdkList[i]]));
             this.post({ type: 'java-assets', wasm, sdks, classlib }, [wasm, classlib, ...sdkList]);
         })();
@@ -108,16 +115,20 @@ export class Sandbox {
         build: (id: number) => SandboxRequest,
         timeoutMs: number,
         onTimeout: (id: number) => T,
-        transfer: Transferable[] = []
+        transfer: Transferable[] = [],
+        onPreview?: OnPreview
     ) {
         const id = this.nextId++;
+        if (onPreview) this.previews.set(id, onPreview);
         return new Promise<T>((resolve) => {
             const timer = setTimeout(() => {
                 this.pending.delete(id);
+                this.previews.delete(id);
                 resolve(onTimeout(id));
             }, timeoutMs);
             this.pending.set(id, (r) => {
                 clearTimeout(timer);
+                this.previews.delete(id);
                 resolve(r as T);
             });
             this.post(build(id), transfer);
@@ -167,7 +178,8 @@ export class Sandbox {
         language: 'javascript' | 'java',
         payload: { source: string; artifact?: Uint8Array },
         stdin: string,
-        timeoutMs: number
+        timeoutMs: number,
+        onPreview?: OnPreview
     ): Promise<RunResult> {
         // 한 번 스택이 넘친 Java 프로그램의 다음 테스트는 넘칠 첫 시도를 건너뜁니다.
         const deep = language === 'java' && payload.artifact === this.deepJavaArtifact;
@@ -204,7 +216,9 @@ export class Sandbox {
                 id,
                 status: 'internal-error',
                 message: '실행기가 응답하지 않습니다.',
-            })
+            }),
+            [],
+            onPreview
         );
         if (res.deep && payload.artifact) this.deepJavaArtifact = payload.artifact;
         return {
@@ -217,6 +231,12 @@ export class Sandbox {
 
     /** 깊은 재귀 모드가 필요했던 Java 프로그램 (컴파일 결과) */
     private deepJavaArtifact: Uint8Array | null = null;
+
+    releaseJava() {
+        this.javaAssetsSent = null;
+        this.deepJavaArtifact = null;
+        this.post({ type: 'release-java' });
+    }
 
     cancelAll() {
         this.cancelSeq++;

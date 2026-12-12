@@ -10,12 +10,13 @@ const hasCode = (source: string) => source.replace(/[\s​﻿]/g, '').length > 0
  * - 폼에 코드가 있고 그 언어를 지원하면: 그 언어와 그 코드
  * - 폼의 코드가 지원하지 않는 언어(Rust 등)면: 그 코드는 쓰지 않습니다. 다른 언어 칸에 올리면
  *   그 언어로 저장해 둔 코드를 덮어쓰고 엉뚱한 언어로 제출하게 됩니다. (unsupportedSource로 알림)
- * - 그 밖에는 마지막으로 고른 언어 → C++17 → 폼에서 고른 언어 → 첫 언어
+ * - 그 밖에는 이 문제에서 쓴 언어 → 마지막으로 고른 언어 → C++17 → 폼에서 고른 언어 → 첫 언어
  */
 export const chooseInitialLanguage = (
     languages: ResolvedLanguage[],
     form: { selectedLanguageId: string | null; initialSource: string },
-    lastLanguageLabel: string | undefined
+    lastLanguageLabel: string | undefined,
+    problemLanguageId?: string
 ): {
     language: ResolvedLanguage;
     initialCode: string | undefined;
@@ -27,6 +28,7 @@ export const chooseInitialLanguage = (
     const useForm = fromForm !== undefined && formCode;
     const language =
         (useForm ? fromForm : undefined) ??
+        languages.find((l) => l.id === problemLanguageId) ??
         languages.find((l) => l.label === lastLanguageLabel) ??
         languages.find((l) => l.label === 'C++17') ??
         fromForm ??
@@ -38,35 +40,50 @@ export const chooseInitialLanguage = (
     };
 };
 
-/**
- * 제출 전에 물어볼 말. null이면 바로 제출합니다.
- * lastRun은 마지막 "모두 실행" 결과, currentVerdicts는 지금 보이는 결과를 지금 기대 출력으로 다시 판정한 것
- * (지금 코드의 결과일 때만).
- */
+/** 화면에 표시할 판정과 제출 경고는 같은 기준으로 셉니다. */
+const countJudged = (verdicts: Verdict[]) => {
+    const passed = verdicts.filter((v) => v === 'pass').length;
+    const failed = verdicts.filter(isBadVerdict).length;
+    return { passed, failed, judged: passed + failed };
+};
+
+export const verdictSummary = (verdicts: Verdict[], total: number) => {
+    const { passed, failed, judged } = countJudged(verdicts);
+    if (total > 0 && passed === total)
+        return { className: 'status-pass', text: `✓ 모두 통과 (${passed}/${total})` };
+    if (judged === total && failed)
+        return { className: 'status-fail', text: `✕ ${passed}/${total} 통과` };
+
+    const cancelled = verdicts.filter((v) => v === 'cancelled').length;
+    if (cancelled === total && total > 0) return { className: 'status-hint', text: '중단했습니다' };
+    const output = verdicts.filter((v) => v === 'output').length;
+    const errors = verdicts.length - judged - cancelled - output;
+    const idle = total - verdicts.length;
+    const parts = [
+        passed && `${passed}개 통과`,
+        failed && `${failed}개 실패`,
+        errors && `실행기 오류 ${errors}개`,
+        idle && `${idle}개 미실행`,
+        cancelled && `${cancelled}개 중단`,
+        output && `${output}개 출력만 확인`,
+    ];
+    return {
+        className: failed || errors ? 'status-fail' : 'status-hint',
+        text: parts.filter(Boolean).join(' · '),
+    };
+};
+
+/** 지금 코드의 실패만 확인합니다. 개별 실행과 전체 실행을 구분하지 않습니다. */
 export const submitWarning = (opts: {
     functionOnly: boolean;
-    source: string;
-    languageId: string;
-    lastRun: {
-        source: string;
-        languageId: string;
-        verdicts: Verdict[];
-        compileError: boolean;
-    } | null;
-    currentVerdicts: Verdict[] | null;
+    compileError: boolean;
+    verdicts: Verdict[];
     hasCustomTests: boolean;
 }): string | null => {
-    const { lastRun } = opts;
-    // 함수만 제출하는 문제는 로컬에서 컴파일·실행할 수 없으니 묻지 않습니다.
     if (opts.functionOnly) return null;
-    // 지금 코드로 실행해 보지 않았으면 묻지 않고 바로 제출합니다. (실행해서 문제가 보였을 때만 묻기)
-    if (!lastRun || lastRun.source !== opts.source || lastRun.languageId !== opts.languageId)
-        return null;
-    if (lastRun.compileError) return '컴파일 에러가 있는 코드입니다.';
-    // 실행한 뒤 기대 출력을 고쳤을 수 있으므로 지금 기준으로 다시 판정한 것을 씁니다.
-    const verdicts = opts.currentVerdicts ?? lastRun.verdicts;
-    const bad = verdicts.filter(isBadVerdict).length;
-    if (bad === 0) return null;
+    if (opts.compileError) return '컴파일 에러가 있는 코드입니다.';
+    const { failed, judged } = countJudged(opts.verdicts);
+    if (!failed) return null;
     const what = opts.hasCustomTests ? '예제와 내 테스트' : '예제';
-    return `${what} ${verdicts.length}개 중 ${bad}개를 통과하지 못했습니다.`;
+    return `${what} ${judged}개 중 ${failed}개를 통과하지 못했습니다.`;
 };

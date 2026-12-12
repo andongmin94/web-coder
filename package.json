@@ -9,6 +9,7 @@
     "package": "node build.ts && node tools/package.ts",
     "watch": "node build.ts --watch",
     "test": "node --test \"src/**/*.test.ts\"",
+    "test:java": "node --test tools/java/compare.test.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint . --fix",
     "style": "oxfmt --config .oxfmtrc.json --write ."

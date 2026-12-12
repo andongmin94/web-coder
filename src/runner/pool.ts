@@ -5,7 +5,8 @@
 // - JavaScript, Java: sandbox 페이지(eval 허용, sandbox-client.ts)에서 실행
 //               node.js가 재귀가 깊어 스택이 넘치면 실행 워커의 QuickJS 깊은 재귀 모드로 다시 실행 (node-deep.ts)
 // 워커 연결은 clients.ts, sandbox 연결은 sandbox-client.ts에 있습니다.
-import type { ResolvedLanguage } from '../shared/languages.ts';
+import type { OnPreview } from './output.ts';
+import type { ResolvedLanguage, RuntimeKey } from '../shared/languages.ts';
 import type { CppAnalyze } from '../intel/types.ts';
 import { usesBitsStdcxx, usesExceptions } from './cpp-header.ts';
 import { jspi } from './jspi.ts';
@@ -37,11 +38,22 @@ const NODE_DEEP_TIMEOUT_NOTICE =
 // ── 풀 ───────────────────────────────────────────────────────────────
 
 export class RunnerPool {
-    private workers: RunnerWorker[] = [];
+    private readonly workers: Record<RunRequest['runtime'], RunnerWorker[]> = {
+        cpp: [],
+        python: [],
+        javascript: [],
+    };
+    private active: RuntimeKey | null = null;
+    private readonly idle = new Map<RuntimeKey, ReturnType<typeof setTimeout>>();
+    private readonly builders = new Set<CompilerWorker>();
+    private compilingCpp = 0;
     private compiler: CompilerWorker | null = null;
     /** 표준 버전별 PCH 만들기 작업 (이미 있으면 바로 끝남) */
     private pchBuilds = new Map<string, Promise<void>>();
-    private compileCache: { key: string; outcome: Promise<CompileOutcome> } | null = null;
+    private readonly compileCache = {
+        cpp: new Map<string, Promise<CompileOutcome>>(),
+        java: new Map<string, Promise<CompileOutcome>>(),
+    };
     private sandboxInstance: Sandbox | null = null;
     private waiters: Array<() => void> = [];
     private generation = 0;
@@ -79,8 +91,40 @@ export class RunnerPool {
         return this.sandboxInstance;
     }
 
+    private releaseCpp() {
+        this.compiler?.terminate();
+        this.compiler = null;
+        for (const worker of this.builders) worker.terminate();
+        this.builders.clear();
+        this.pchBuilds.clear();
+    }
+
+    /** 다른 언어로 전환한 뒤 5분간 돌아오지 않으면 무거운 워커만 해제합니다. */
+    private selectRuntime(runtime: RuntimeKey) {
+        const old = this.active;
+        if (old === runtime) return;
+        this.active = runtime;
+        clearTimeout(this.idle.get(runtime));
+        this.idle.delete(runtime);
+        if (!old) return;
+        const timer = setTimeout(() => {
+            this.idle.delete(old);
+            if (old === 'java') {
+                this.sandboxInstance?.releaseJava();
+                return;
+            }
+            if (old === 'cpp') this.releaseCpp();
+            if (old === 'javascript') this.deepJsRuns.clear();
+            for (const w of this.workers[old]) w.terminate();
+            this.workers[old] = [];
+        }, 5 * 60_000);
+        timer.unref?.();
+        this.idle.set(old, timer);
+    }
+
     /** 언어를 고르면 미리 런타임을 로드해 둡니다. */
-    warmUp(lang: ResolvedLanguage) {
+    warmUp(lang: ResolvedLanguage, source?: string) {
+        this.selectRuntime(lang.runtime);
         if (lang.runtime === 'cpp') {
             this.getCompiler();
             // 코드를 쓰는 동안 미리 만들어 둡니다. (처음 한 번만 몇 초 걸림)
@@ -88,15 +132,18 @@ export class RunnerPool {
             return;
         }
         if (lang.runtime === 'java') {
-            void this.sandbox.prepareJava().catch(() => {});
+            // 편집기에 불러온 소스를 미리 컴파일합니다. 실행을 누르면 진행 중인 작업도 공유합니다.
+            if (source) void this.compile(lang, source).catch(() => {});
+            else void this.sandbox.prepareJava().catch(() => {});
             return;
         }
         if (lang.runtime === 'javascript') {
             void this.sandbox;
             return;
         }
-        while (this.workers.length < this.size) this.workers.push(this.createRunner());
-        for (const w of this.workers) w.warmUp(lang.runtime);
+        const workers = this.workers[lang.runtime];
+        while (workers.length < this.size) workers.push(this.createRunner());
+        for (const w of workers) w.warmUp(lang.runtime);
     }
 
     /**
@@ -108,13 +155,17 @@ export class RunnerPool {
         let build = this.pchBuilds.get(key);
         if (!build) {
             const builder = RunnerPool.createCppCompiler();
+            this.builders.add(builder);
             build = builder
                 .request({ type: 'build-pch', std, exceptions }, 5 * 60_000)
                 .then((res) => {
                     // 실패했거나 응답이 없었으면 다음 컴파일 때 다시 시도합니다.
-                    if (!res || res.type === 'error') this.pchBuilds.delete(key);
+                    if ((!res || res.type === 'error') && this.pchBuilds.get(key) === build)
+                        this.pchBuilds.delete(key);
                 })
-                .finally(() => builder.terminate());
+                .finally(() => {
+                    if (this.builders.delete(builder)) builder.terminate();
+                });
             this.pchBuilds.set(key, build);
         }
         return build;
@@ -127,43 +178,66 @@ export class RunnerPool {
         }
         const kind = lang.runtime;
         const std = lang.cppStd ?? lang.javaRelease ?? '';
-        const key = `${kind}\u0000${std}\u0000${source}`;
-        if (this.compileCache?.key === key) return this.compileCache.outcome;
-
-        if (kind === 'java') {
-            const outcome = this.sandbox.compileJava(source, std);
-            this.cacheCompile(key, outcome);
-            return outcome;
+        const key = `${std}\0${source}`;
+        const cache = this.compileCache[kind];
+        const hit = cache.get(key);
+        if (hit) {
+            cache.delete(key);
+            cache.set(key, hit);
+            return hit;
         }
 
-        const outcome = (async (): Promise<CompileOutcome> => {
-            const compiler = this.getCompiler();
-            // PCH 없이 컴파일하면 헤더를 처음부터 읽느라 10초쯤 걸립니다. 만드는 중이면 기다렸다가 씁니다.
-            // (PCH 워커가 멈춰도 컴파일까지 붙잡히지 않게 기다리는 시간에 상한을 둡니다)
-            if (usesBitsStdcxx(source))
-                await Promise.race([
-                    this.buildPch(std, usesExceptions(source)),
-                    new Promise((r) => setTimeout(r, PCH_WAIT_MS)),
-                ]);
-            const res = await compiler.request(
-                { type: 'compile', source, std },
-                COMPILE_TIMEOUT_MS
-            );
-            if (!res) {
-                compiler.terminate();
-                if (this.compiler === compiler) this.compiler = null;
-                return { ok: false, diagnostics: '컴파일이 중단되었거나 시간이 초과되었습니다.' };
-            }
-            if (res.type === 'error') return { ok: false, diagnostics: res.message };
-            if (res.type !== 'compile') return { ok: false, diagnostics: '알 수 없는 응답' };
-            if (res.needsPch) void this.buildPch(std, usesExceptions(source));
-            return res.ok && res.artifact
-                ? { ok: true, artifact: res.artifact, diagnostics: res.diagnostics }
-                : { ok: false, diagnostics: res.diagnostics };
-        })();
-
-        this.cacheCompile(key, outcome);
+        const outcome =
+            kind === 'java' ? this.sandbox.compileJava(source, std) : this.compileCpp(source, std);
+        cache.set(key, outcome);
+        // Java는 편집 취소·버전 전환 때도 재사용하고, 큰 C++ 바이너리는 마지막 하나만 둡니다.
+        if (cache.size > (kind === 'java' ? 4 : 1)) cache.delete(cache.keys().next().value!);
+        const forget = () => {
+            if (cache.get(key) === outcome) cache.delete(key);
+        };
+        void outcome.then((o) => {
+            if (!o.ok) forget();
+        }, forget);
         return outcome;
+    }
+
+    private async compileCpp(source: string, std: string): Promise<CompileOutcome> {
+        this.compilingCpp++;
+        try {
+            return await this.requestCpp(source, std);
+        } finally {
+            this.compilingCpp--;
+        }
+    }
+
+    private async requestCpp(source: string, std: string): Promise<CompileOutcome> {
+        const compiler = this.getCompiler();
+        // PCH 없이 컴파일하면 헤더를 처음부터 읽느라 10초쯤 걸립니다. 만드는 중이면 기다렸다가 씁니다.
+        // (PCH 워커가 멈춰도 컴파일까지 붙잡히지 않게 기다리는 시간에 상한을 둡니다)
+        if (usesBitsStdcxx(source)) {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            await Promise.race([
+                this.buildPch(std, usesExceptions(source)),
+                new Promise((r) => {
+                    timer = setTimeout(r, PCH_WAIT_MS);
+                }),
+            ]);
+            clearTimeout(timer);
+            if (compiler !== this.compiler)
+                return { ok: false, diagnostics: '컴파일이 중단되었습니다.' };
+        }
+        const res = await compiler.request({ type: 'compile', source, std }, COMPILE_TIMEOUT_MS);
+        if (!res) {
+            compiler.terminate();
+            if (this.compiler === compiler) this.compiler = null;
+            return { ok: false, diagnostics: '컴파일이 중단되었거나 시간이 초과되었습니다.' };
+        }
+        if (res.type === 'error') return { ok: false, diagnostics: res.message };
+        if (res.type !== 'compile') return { ok: false, diagnostics: '알 수 없는 응답' };
+        if (res.needsPch) void this.buildPch(std, usesExceptions(source));
+        return res.ok && res.artifact
+            ? { ok: true, artifact: res.artifact, diagnostics: res.diagnostics }
+            : { ok: false, diagnostics: res.diagnostics };
     }
 
     /** C++ 인텔리센스 (자동완성/진단): clang 출력 원문. 실패하면 null */
@@ -179,20 +253,16 @@ export class RunnerPool {
         return this.sandbox.checkJava(source, release);
     }
 
-    private cacheCompile(key: string, outcome: Promise<CompileOutcome>) {
-        this.compileCache = { key, outcome };
-        void outcome.then((o) => {
-            if (!o.ok && this.compileCache?.outcome === outcome) this.compileCache = null;
-        });
-    }
-
-    private async acquire(generation: number): Promise<RunnerWorker | null> {
+    private async acquire(
+        generation: number,
+        workers: RunnerWorker[]
+    ): Promise<RunnerWorker | null> {
         for (;;) {
             if (generation !== this.generation) return null;
-            let worker = this.workers.find((w) => !w.busy);
-            if (!worker && this.workers.length < this.size) {
+            let worker = workers.find((w) => !w.busy);
+            if (!worker && workers.length < this.size) {
                 worker = this.createRunner();
-                this.workers.push(worker);
+                workers.push(worker);
             }
             if (worker) {
                 worker.busy = true;
@@ -202,10 +272,10 @@ export class RunnerPool {
         }
     }
 
-    private release(worker: RunnerWorker, broken: boolean) {
+    private release(workers: RunnerWorker[], worker: RunnerWorker, broken: boolean) {
         if (broken || worker.crashed) {
             worker.terminate();
-            this.workers = this.workers.filter((w) => w !== worker);
+            workers.splice(workers.indexOf(worker), 1);
         } else {
             worker.busy = false;
         }
@@ -216,10 +286,11 @@ export class RunnerPool {
         lang: ResolvedLanguage,
         payload: { source: string; artifact?: Uint8Array },
         stdin: string,
-        timeoutMs: number
+        timeoutMs: number,
+        onPreview?: OnPreview
     ): Promise<RunResult> {
         if (lang.runtime === 'java') {
-            return this.sandbox.run(lang.runtime, payload, stdin, timeoutMs);
+            return this.sandbox.run(lang.runtime, payload, stdin, timeoutMs, onPreview);
         }
         if (lang.runtime === 'javascript') {
             // 깊은 재귀로 V8 스택이 넘친 코드는 QuickJS 깊은 재귀 모드로 다시 실행합니다. (node-deep.ts)
@@ -227,18 +298,25 @@ export class RunnerPool {
             // 소스만 보고 건너뛰면 V8에서는 통과하던 다른 큰 입력까지 시간 초과가 날 수 있습니다.
             const key = `${payload.source}\u0000${stdin}`;
             if (!jspi() || !this.deepJsRuns.has(key)) {
-                const first = await this.sandbox.run(lang.runtime, payload, stdin, timeoutMs);
+                const first = await this.sandbox.run(
+                    lang.runtime,
+                    payload,
+                    stdin,
+                    timeoutMs,
+                    onPreview
+                );
                 if (!jspi() || !isJsStackOverflow(first)) return first;
                 this.deepJsRuns.add(key);
                 while (this.deepJsRuns.size > 64)
                     this.deepJsRuns.delete(this.deepJsRuns.values().next().value!);
             }
-            const deep = await this.runInWorker('javascript', payload, stdin, timeoutMs);
+            onPreview?.({ stdout: '', stderr: '' });
+            const deep = await this.runInWorker('javascript', payload, stdin, timeoutMs, onPreview);
             if (deep.status === 'cancelled') return deep;
             const slow = deep.status === 'timeout' ? NODE_DEEP_TIMEOUT_NOTICE : '';
             return { ...deep, notice: NODE_DEEP_NOTICE + slow };
         }
-        return this.runInWorker(lang.runtime, payload, stdin, timeoutMs);
+        return this.runInWorker(lang.runtime, payload, stdin, timeoutMs, onPreview);
     }
 
     /** node.js 깊은 재귀 모드가 필요했던 (소스, 입력) */
@@ -248,10 +326,12 @@ export class RunnerPool {
         runtime: RunRequest['runtime'],
         payload: { source: string; artifact?: Uint8Array },
         stdin: string,
-        timeoutMs: number
+        timeoutMs: number,
+        onPreview?: OnPreview
     ): Promise<RunResult> {
         const generation = this.generation;
-        const worker = await this.acquire(generation);
+        const workers = this.workers[runtime];
+        const worker = await this.acquire(generation, workers);
         if (!worker) return { status: 'cancelled', output: EMPTY_OUTPUT, timeMs: 0 };
 
         const res = await worker.request(
@@ -263,21 +343,29 @@ export class RunnerPool {
                 stdin,
             },
             LOAD_TIMEOUT_MS,
-            timeoutMs + 250
+            timeoutMs + 250,
+            onPreview
         );
 
         if (generation !== this.generation) {
             return { status: 'cancelled', output: EMPTY_OUTPUT, timeMs: 0 };
         }
-        if (!res || res.type === 'timeout') {
-            this.release(worker, true);
+        if (!res || res.type === 'load-timeout' || res.type === 'timeout') {
+            this.release(workers, worker, true);
+            if (!res || res.type === 'load-timeout')
+                return {
+                    status: 'internal-error',
+                    output: EMPTY_OUTPUT,
+                    timeMs: 0,
+                    message: '실행기 준비에 실패했습니다. 코드는 실행되지 않았습니다.',
+                };
             return {
                 status: 'timeout',
-                output: res ? partialOutput(res.partial) : EMPTY_OUTPUT,
+                output: partialOutput(res.partial),
                 timeMs: timeoutMs,
             };
         }
-        this.release(worker, false);
+        this.release(workers, worker, false);
         if (res.type === 'error') {
             return {
                 status: 'internal-error',
@@ -295,12 +383,17 @@ export class RunnerPool {
         };
     }
 
-    /** 실행 중인 모든 작업을 중단합니다. (컴파일러 워커는 유지) */
+    /** 컴파일 중이면 PCH 대기를 포함해 워커를 즉시 끊고 다음 요청에서 새로 만듭니다. */
     cancelAll() {
         this.generation++;
-        const workers = this.workers;
-        this.workers = [];
-        for (const w of workers) w.terminate();
+        if (this.compilingCpp) {
+            this.releaseCpp();
+            this.compileCache.cpp.clear();
+        }
+        for (const workers of Object.values(this.workers)) {
+            for (const w of workers) w.terminate();
+            workers.length = 0;
+        }
         for (const wake of this.waiters.splice(0)) wake();
         this.sandboxInstance?.cancelAll();
     }
