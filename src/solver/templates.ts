@@ -34,7 +34,7 @@ export const setupTemplates = (deps: {
     const updateTemplateMenu = async () => {
         if (!state.current) return;
         const custom = await storage.getTemplate(state.current.runtime);
-        els.resetButton.textContent = custom ? '내 템플릿으로 초기화' : '템플릿으로 초기화';
+        els.resetButton.textContent = custom !== undefined ? '내 템플릿으로 초기화' : '템플릿으로 초기화';
         els.clearTemplateButton.hidden = custom === undefined;
     };
 
@@ -43,7 +43,7 @@ export const setupTemplates = (deps: {
         const lang = state.current;
         if (!lang) return;
         const custom = await storage.getTemplate(lang.runtime);
-        const what = custom ? '내 템플릿' : '기본 템플릿';
+        const what = custom !== undefined ? '내 템플릿' : '기본 템플릿';
         if (!confirm(`코드를 ${what}으로 되돌릴까요? 지금 코드는 사라집니다.`)) return;
         const code = custom ?? RUNTIMES[lang.runtime].template;
         editor.load(code, RUNTIMES[lang.runtime], deps.intelFor(lang), templateCursor(code));

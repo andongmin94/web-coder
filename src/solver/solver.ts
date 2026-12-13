@@ -33,7 +33,7 @@ import { createSubmitFlow } from './submit-flow.ts';
 import { templateCursor } from './template-cursor.ts';
 import { setupTemplates, templateFor } from './templates.ts';
 import { showToast } from './toast.ts';
-import { setupSearchPanel } from './search-panel.ts';
+import { setupWebSearch } from './web-search.ts';
 import { createResultsCollapse } from './results-collapse.ts';
 
 // ── 임베드 위치 확인 ─────────────────────────────────────────────
@@ -77,7 +77,7 @@ const results = createResultsView({
     els,
     editor,
     store,
-    runOne: (id) => void runner.runTests(id),
+    runOne: (id) => runTests(new Set([id])),
 });
 
 const runner = createRunController({ state, els, editor, pool, store, results, showToast });
@@ -135,6 +135,7 @@ const switchLanguage = async (lang: ResolvedLanguage, initialCode?: string) => {
     store.codeLoaded();
     const heap = lang.runtime === 'java' || lang.runtime === 'javascript' ? ' · 힙 측정 불가' : '';
     els.runtimeLabel.textContent = `제출 ${lang.label} · 로컬 ${RUNTIMES[lang.runtime].engine}${heap}`;
+    els.runtimeLabel.title = els.runtimeLabel.textContent;
     if (state.problemId && initialCode === undefined)
         void storage
             .setProblemLanguage(state.problemId, lang.id)
@@ -258,8 +259,10 @@ els.codeOpenSelect.addEventListener(
     'change',
     () => (state.codeOpenValue = els.codeOpenSelect.value)
 );
-els.runButton.addEventListener('click', () => runTests());
-els.stopButton.addEventListener('click', runner.stopTests);
+els.runButton.addEventListener('click', () => (state.stage ? runner.stopTests() : runTests()));
+els.retryFailed.addEventListener('click', () => {
+    if (!state.stage) runTests(results.failedIds());
+});
 els.closeButton.addEventListener('click', restore);
 els.addTestButton.addEventListener('click', results.addTest);
 
@@ -280,7 +283,6 @@ els.settingsButton.addEventListener('click', () => {
 document.addEventListener('click', (e) => {
     const target = e.target as Node;
     const { settingsPanel, settingsButton, confirmBox, submitButton } = els;
-    // 단추 안의 ⚙ 글자(span)를 눌러도 단추를 누른 것 (contains)
     if (
         !settingsPanel.hidden &&
         !settingsPanel.contains(target) &&
@@ -295,6 +297,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
         els.settingsPanel.hidden = true;
+        els.settingsButton.setAttribute('aria-expanded', 'false');
         submitFlow.closeConfirm();
     }
     // Ctrl+B: 문제 패널 접기/펼치기 (에디터 안에서도)
@@ -306,16 +309,6 @@ document.addEventListener('keydown', (e) => {
     ) {
         e.preventDefault();
         problemPane.toggleProblem();
-        return;
-    }
-    // Ctrl+Alt+G: 고른 단어(없으면 커서의 단어)로 구글 AI 검색 칸을 채우고 그리로
-    if ((IS_MAC ? e.metaKey : e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyG') {
-        e.preventDefault();
-        const word = editor.selectedWord();
-        if (word) els.webSearchInput.value = word;
-        resultsCollapse.expand();
-        els.webSearchInput.focus();
-        els.webSearchInput.select();
         return;
     }
     // 에디터 밖에 포커스가 있어도 단축키가 동작하게 합니다. (에디터 안에서는 에디터가 처리)
@@ -330,17 +323,32 @@ document.addEventListener('keydown', (e) => {
     }
 });
 const resultsCollapse = createResultsCollapse(els, editor);
-const searchPanel = setupSearchPanel(els);
-function runTests() {
+const search = setupWebSearch(els, showToast);
+// CodeMirror의 Ctrl+G(줄 이동)도 열리지 않게 편집기보다 먼저 Ctrl+Alt+G를 받습니다.
+document.addEventListener(
+    'keydown',
+    (e) => {
+        if (!(IS_MAC ? e.metaKey : e.ctrlKey) || !e.altKey || e.shiftKey || e.code !== 'KeyG')
+            return;
+        e.preventDefault();
+        e.stopPropagation();
+        const word = editor.selectedWord();
+        if (word) search.setQuery(word);
+        resultsCollapse.expand();
+        els.webSearchInput.focus();
+        els.webSearchInput.select();
+    },
+    true
+);
+function runTests(only?: ReadonlySet<string>) {
+    if (state.stage) return;
     resultsCollapse.expand();
-    searchPanel.showExamples();
-    void runner.runTests();
+    void runner.runTests(only);
 }
 els.webSearchInput.addEventListener('keydown', (e) => {
     // Esc: 검색 칸을 비우고 에디터로 돌아갑니다.
     if (e.key === 'Escape') {
-        els.webSearchInput.value = '';
-        searchPanel.showExamples();
+        search.setQuery('');
         editor.focus();
     }
 });

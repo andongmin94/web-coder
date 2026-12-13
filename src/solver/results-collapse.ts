@@ -10,10 +10,15 @@ export const createResultsCollapse = (els: Elements, editor: CodeEditor) => {
     const isCollapsed = () => document.documentElement.classList.contains('results-collapsed');
 
     const set = (collapsed: boolean) => {
+        const reveal = !collapsed && isCollapsed() && editor.cursorVisible;
         document.documentElement.classList.toggle('results-collapsed', collapsed);
         button.setAttribute('aria-pressed', String(collapsed));
         button.title = collapsed ? '예제 펼치기' : '예제 접기';
         editor.refresh();
+        if (reveal) {
+            const transitions = els.panes.getAnimations().map((a) => a.finished);
+            void Promise.allSettled(transitions).then(() => editor.revealCursor());
+        }
     };
     const save = (collapsed: boolean) => {
         set(collapsed);

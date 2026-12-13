@@ -9,6 +9,7 @@ import type { Elements } from './elements.ts';
 import { linkifyLocations } from './locations.ts';
 import { resultKeyOf, type SolverState } from './state.ts';
 import {
+    isBadVerdict,
     renderTest,
     showPreview,
     verdictOf,
@@ -94,6 +95,9 @@ export const createResultsView = (deps: {
     /** 에러의 소스 위치를 누르면 에디터의 그 줄로 갑니다. */
     const jumpToSource = (line: number, column: number | null) => editor.goTo(line, column);
 
+    const cardFor = (id: string) =>
+        els.testList.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+
     const callbacks = {
         onJumpToSource: jumpToSource,
         onRunOne: (test: TestCase) => deps.runOne(test.id),
@@ -103,9 +107,8 @@ export const createResultsView = (deps: {
             if (test) renderOne(test);
         },
         onReplaceCustom: (id: string, patch: { input?: string; expected?: string }) => {
+            cardFor(id)?.querySelector('.test-body')?.remove();
             callbacks.onChangeCustom(id, patch);
-            const test = allTests().find((t) => t.id === id);
-            if (test) renderOne(test);
         },
         onChangeCustom: (id: string, patch: { input?: string; expected?: string }) => {
             state.customTests = state.customTests.map((t) =>
@@ -114,12 +117,6 @@ export const createResultsView = (deps: {
             // 입력이 바뀌면 그 결과는 더 이상 이 테스트의 결과가 아닙니다. (기대 출력만 바뀌면 다시 판정)
             if (patch.input !== undefined) state.testStates.delete(id);
             store.scheduleTestsSave();
-            renderStatus();
-        },
-        onCommitCustom: (id: string) => {
-            // 같은 카드의 다른 칸으로 옮겨 갔으면 아직 고치는 중이니 다시 그리지 않습니다.
-            const card = els.testList.querySelector(`[data-id="${CSS.escape(id)}"]`);
-            if (card?.contains(document.activeElement)) return;
             const test = allTests().find((t) => t.id === id);
             if (test) renderOne(test);
         },
@@ -155,21 +152,30 @@ export const createResultsView = (deps: {
         els.testList.querySelector<HTMLTextAreaElement>(`[data-id="${id}"] textarea`)?.focus();
     };
 
-    const renderCard = (t: TestCase) =>
+    const renderCard = (t: TestCase, existing?: HTMLElement) =>
         renderTest(
             t,
             state.testStates.get(t.id) ?? { phase: 'idle' },
             isOpen(t.id),
             judgeContext(),
             judgeLimitMs(),
-            callbacks
+            callbacks,
+            existing
         );
 
-    const renderTests = () => {
+    const renderTests = (keepInputs = false) => {
         const tests = allTests();
+        if (keepInputs) {
+            for (const test of tests) {
+                const card = cardFor(test.id);
+                if (card) renderCard(test, card);
+            }
+            renderStatus();
+            return;
+        }
         els.testList.replaceChildren(
             ...(tests.length
-                ? tests.map(renderCard)
+                ? tests.map((test) => renderCard(test))
                 : [
                       h(
                           'p',
@@ -185,9 +191,42 @@ export const createResultsView = (deps: {
 
     /** 한 카드만 다시 그립니다 (입력 중인 다른 카드의 포커스를 지키기 위해). */
     const renderOne = (test: TestCase) => {
-        const old = els.testList.querySelector(`[data-id="${CSS.escape(test.id)}"]`);
-        if (old) old.replaceWith(renderCard(test));
+        const card = cardFor(test.id);
+        if (card) renderCard(test, card);
         renderStatus();
+    };
+
+    const failedIds = () =>
+        new Set(
+            allTests()
+                .filter((test) => {
+                    const s = state.testStates.get(test.id);
+                    if (s?.phase !== 'done') return false;
+                    const verdict = verdictOf(test, s.result, judgeContext());
+                    return isBadVerdict(verdict) || verdict === 'engine-error';
+                })
+                .map((test) => test.id)
+        );
+
+    const finishRun = (only?: ReadonlySet<string>) => {
+        const failed = [...failedIds()].filter((id) => !only || only.has(id));
+        for (const id of failed) setOpen(id, true);
+        renderTests(true);
+        if (
+            !state.cancelRequested &&
+            failed.length &&
+            !els.testList.contains(document.activeElement)
+        )
+            cardFor(failed[0])?.scrollIntoView({ block: 'nearest' });
+        const summary = els.statusBox.querySelector('.status-pass, .status-fail');
+        if (summary && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+            summary.animate(
+                [
+                    { opacity: 0, transform: 'translateY(3px)' },
+                    { opacity: 1, transform: 'none' },
+                ],
+                { duration: 180, easing: 'ease-out' }
+            );
     };
 
     const updatePreview = (id: string, output: Preview) => {
@@ -195,7 +234,7 @@ export const createResultsView = (deps: {
         if (s?.phase !== 'running') return;
         s.preview = output;
         if (!isOpen(id)) return;
-        const card = els.testList.querySelector(`[data-id="${CSS.escape(id)}"]`);
+        const card = cardFor(id);
         if (card) showPreview(card, output);
     };
 
@@ -236,6 +275,11 @@ export const createResultsView = (deps: {
     const renderStatus = () => {
         const { stage, current, compileMessage } = state;
         const parts: (Node | string)[] = [];
+        els.runButton.classList.toggle('btn-danger-soft', !!stage);
+        els.runButton.classList.toggle('btn-primary', !stage);
+        els.runButton.textContent = stage ? '중단' : '실행';
+        els.runButton.title = stage ? '실행 중단' : '예제 실행 (Ctrl+Enter)';
+        let showRetry = !!stage && !els.retryFailed.hidden;
         if (stage) {
             parts.push(h('span', { class: 'spinner', 'aria-hidden': 'true' }));
             if (stage.kind === 'loading' && current) {
@@ -278,6 +322,7 @@ export const createResultsView = (deps: {
             } else {
                 const total = (state.problem?.samples.length ?? 0) + state.customTests.length;
                 const summary = verdictSummary(verdicts, total);
+                showRetry = summary.className === 'status-fail';
                 parts.push(h('span', { class: summary.className }, summary.text));
                 const timing = timingText();
                 if (timing) parts.push(h('span', { class: 'status-sub' }, timing));
@@ -296,6 +341,10 @@ export const createResultsView = (deps: {
                     );
             }
         }
+        if (!showRetry && document.activeElement === els.retryFailed)
+            els.runButton.focus({ preventScroll: true });
+        els.retryFailed.hidden = !showRetry;
+        els.retryFailed.setAttribute('aria-disabled', String(!!stage));
         els.statusBox.replaceChildren(...parts);
 
         els.compileBox.hidden = !compileMessage;
@@ -310,8 +359,8 @@ export const createResultsView = (deps: {
 
     return {
         allTests,
-        judgeContext,
-        setOpen,
+        failedIds,
+        finishRun,
         addTest,
         renderTests,
         renderOne,

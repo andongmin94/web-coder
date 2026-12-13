@@ -186,7 +186,7 @@ const themeOf = (p: Palette, dark: boolean): Extension => [
         {
             '&': { color: p.fg, backgroundColor: p.bg },
             '.cm-content': { caretColor: p.cursor },
-            '.cm-cursor, .cm-dropCursor': { borderLeftColor: p.cursor },
+            '.cm-cursor, .cm-dropCursor': { borderLeftColor: p.cursor, borderLeftWidth: '2px' },
             '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
                 { backgroundColor: p.selection },
             '.cm-activeLine': {

@@ -6,7 +6,6 @@ import type { CodeEditor } from './editor.ts';
 import type { Elements } from './elements.ts';
 import type { ResultsView } from './results-view.ts';
 import { resultKeyOf, type SolverState, type Stage } from './state.ts';
-import { isBadVerdict, verdictOf } from './tests-view.ts';
 import type { ShowToast } from './toast.ts';
 
 /** 문제에 시간 제한 정보가 없을 때 쓰는 값 (초) */
@@ -34,14 +33,12 @@ export const createRunController = (deps: {
         }
         state.stage = next;
         const busy = next !== null;
-        els.runButton.hidden = busy;
-        els.stopButton.hidden = !busy;
         els.languageSelect.disabled = busy || state.submitting;
         results.renderStatus();
     };
 
-    /** 테스트를 실행합니다. only를 주면 그 테스트만 (다른 테스트의 결과는 그대로 둠) */
-    const runTests = async (only?: string) => {
+    /** 테스트를 실행합니다. only를 주면 지정한 테스트만 (다른 테스트의 결과는 그대로 둠) */
+    const runTests = async (only?: ReadonlySet<string>) => {
         if (state.stage || state.switching || !state.current) return;
         if (state.problem?.kind === 'function') {
             showToast('함수만 구현하는 문제라 로컬에서 실행할 수 없습니다. (main 함수가 없음)');
@@ -49,9 +46,9 @@ export const createRunController = (deps: {
         }
         const lang = state.current;
         const all = results.allTests();
-        const tests = only ? all.filter((t) => t.id === only) : all;
+        const tests = only ? all.filter((t) => only.has(t.id)) : all;
         if (!tests.length) {
-            showToast('실행할 예제가 없습니다. "+ 테스트"로 입력을 추가해 보세요.');
+            showToast('실행할 예제가 없습니다. + 버튼으로 입력을 추가해 보세요.');
             return;
         }
         store.saveCodeNow();
@@ -61,11 +58,10 @@ export const createRunController = (deps: {
 
         state.cancelRequested = false;
         state.compileMessage = null;
-        // 하나만 돌릴 때 코드(또는 언어)가 바뀌었으면, 다른 테스트의 옛 결과는 지워
+        // 일부만 돌릴 때 코드(또는 언어)가 바뀌었으면, 다른 테스트의 옛 결과는 지워
         // "모두 통과" 같은 집계에 섞이지 않게 합니다.
         const resultKey = resultKeyOf(lang.id, source);
-        if (only && state.resultsKey !== resultKey)
-            for (const t of all) if (t.id !== only) state.testStates.set(t.id, { phase: 'idle' });
+        if (only && state.resultsKey !== resultKey) state.testStates.clear();
         state.resultsKey = resultKey;
         for (const t of tests) state.testStates.set(t.id, { phase: 'queued' });
         setStage({
@@ -73,7 +69,7 @@ export const createRunController = (deps: {
             done: 0,
             total: tests.length,
         });
-        results.renderTests();
+        results.renderTests(true);
         state.lastTiming = null;
 
         try {
@@ -140,9 +136,6 @@ export const createRunController = (deps: {
                         return;
                     }
                     state.testStates.set(test.id, { phase: 'done', result });
-                    const verdict = verdictOf(current, result, results.judgeContext());
-                    if (isBadVerdict(verdict) || verdict === 'engine-error')
-                        results.setOpen(test.id, true);
                     results.renderOne(current);
                 })
             );
@@ -152,9 +145,7 @@ export const createRunController = (deps: {
             showToast(error instanceof Error ? error.message : String(error), 'error');
         } finally {
             setStage(null);
-            results.renderTests();
-            // 실패한 첫 예제가 보이도록 스크롤
-            els.testList.querySelector('.test.is-fail')?.scrollIntoView({ block: 'nearest' });
+            results.finishRun(only);
         }
     };
 

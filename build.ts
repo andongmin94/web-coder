@@ -65,11 +65,6 @@ const manifest = {
             js: ['content-problem.js'],
             run_at: 'document_idle',
         },
-        {
-            matches: ['https://www.google.com/search*'],
-            js: ['content-google-search.js'],
-            run_at: 'document_idle',
-        },
     ],
     web_accessible_resources: [
         {
@@ -85,7 +80,6 @@ const manifest = {
     },
     // unlimitedStorage: 문제·코드·큰 내 테스트를 저장하다 10MB 한도에 걸려 저장이 조용히 실패하지 않게
     permissions: ['storage', 'unlimitedStorage'],
-    background: { service_worker: 'search-background.js' },
     content_security_policy: {
         extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
         sandbox:
@@ -144,8 +138,6 @@ const entries: esbuild.BuildOptions[] = [
     { entryPoints: { 'content-main': 'src/content/boj-main.ts' } },
     { entryPoints: { 'content-problem': 'src/content/problem-page.ts' } },
     { entryPoints: { 'content-links': 'src/content/links.ts' } },
-    { entryPoints: { 'content-google-search': 'src/content/google-answer.ts' } },
-    { entryPoints: { 'search-background': 'src/search/background.ts' } },
     { entryPoints: { solver: 'src/solver/solver.ts' } },
     { entryPoints: { 'runner-worker': 'src/runner/worker.ts' } },
     { entryPoints: { sandbox: 'src/sandbox/sandbox.ts' }, plugins: [workerSourcePlugin] },

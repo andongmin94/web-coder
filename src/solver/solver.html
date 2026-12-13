@@ -44,9 +44,6 @@
                         >
                             실행
                         </button>
-                        <button id="stop" class="btn btn-danger-soft" type="button" hidden>
-                            <span aria-hidden="true">■</span> 중단
-                        </button>
                         <div class="anchor">
                             <button
                                 id="submit"
@@ -176,7 +173,7 @@
                                 class="web-search-input"
                                 type="search"
                                 placeholder="구글 AI에 물어보기"
-                                title="예제 칸에서 구글 AI 답변 보기 (Ctrl+Alt+G)"
+                                title="작은 창에서 구글 AI에 물어보기 (Ctrl+Alt+G)"
                                 aria-label="구글 AI에 물어보기"
                                 spellcheck="false"
                                 autocomplete="off"
@@ -184,10 +181,8 @@
                             <button
                                 id="show-google-search"
                                 class="btn"
-                                type="button"
-                                aria-controls="search-view"
-                                aria-expanded="false"
-                                title="검색 결과 보기"
+                                type="submit"
+                                title="작은 창에서 구글 AI 모드 열기"
                             >
                                 검색
                             </button>
@@ -215,6 +210,9 @@
                     <div id="examples-view" class="results-view">
                         <div class="results-head">
                             <div id="status" class="status" aria-live="polite"></div>
+                            <button id="retry-failed" class="link-button" type="button" hidden>
+                                실패만 다시 실행
+                            </button>
                             <button id="add-test" class="link-button" type="button">
                                 + 테스트
                             </button>
@@ -222,43 +220,6 @@
                         <div id="compile-box" class="compile-box" hidden></div>
                         <div id="test-list" class="test-list"></div>
                     </div>
-                    <section
-                        id="search-view"
-                        class="results-view"
-                        aria-label="구글 AI 검색 결과"
-                        hidden
-                    >
-                        <div class="results-head">
-                            <strong id="search-question"></strong>
-                            <button id="visit-google-search" class="link-button" type="button">
-                                구글에서 보기 ↗
-                            </button>
-                        </div>
-                        <div class="search-body" tabindex="0" aria-label="검색 답변">
-                            <div id="search-answer"></div>
-                            <p id="search-status" role="status"></p>
-                            <button
-                                id="check-search-answer"
-                                class="link-button"
-                                type="button"
-                                hidden
-                            >
-                                답변 다시 확인
-                            </button>
-                        </div>
-                        <form id="followup-form" class="followup-form">
-                            <textarea
-                                id="followup-question"
-                                rows="2"
-                                placeholder="이 답변에 이어서 물어보기"
-                                aria-label="후속 질문"
-                                title="Enter로 보내기 · Shift+Enter로 줄바꿈"
-                            ></textarea>
-                            <button class="btn btn-sm" id="send-followup" type="submit" disabled>
-                                보내기
-                            </button>
-                        </form>
-                    </section>
                 </section>
             </main>
         </div>

@@ -91,8 +91,6 @@ const VERDICT_TEXT: Record<Verdict, string> = {
 type Callbacks = {
     onToggle: (id: string) => void;
     onChangeCustom: (id: string, patch: { input?: string; expected?: string }) => void;
-    /** 내 테스트의 입력·기대 출력 칸에서 고치기를 마쳤을 때 (포커스가 칸을 떠남) */
-    onCommitCustom: (id: string) => void;
     /** 파일로 불러오기처럼 값을 통째로 바꿀 때 (카드를 다시 그림) */
     onReplaceCustom: (id: string, patch: { input?: string; expected?: string }) => void;
     onDeleteCustom: (id: string) => void;
@@ -279,7 +277,7 @@ const editable = (
     placeholder: string,
     onInput: (v: string) => void,
     onReplace: (v: string) => void,
-    onCommit: () => void = () => {}
+    fileAfter = false
 ) => {
     const fileLink = h(
         'button',
@@ -308,15 +306,67 @@ const editable = (
             ]),
         ]);
     }
-    const area = h('textarea', { class: 'io-edit', spellcheck: 'false', placeholder, rows: 3 });
+    const area = h('textarea', {
+        class: 'io-edit',
+        'aria-label': label,
+        spellcheck: 'false',
+        placeholder,
+        rows: 3,
+    });
     area.value = value;
     // 큰 값을 붙여 넣으면 바로 요약 화면으로 바꿉니다. (큰 textarea가 남아 있으면 화면이 계속 느림)
     area.addEventListener('input', () =>
         area.value.length > BIG_TEXT ? onReplace(area.value) : onInput(area.value)
     );
-    // 고친 뒤 칸을 떠나면 판정을 새 값으로 다시 그립니다. (입력 중에는 포커스를 지키려고 그대로 둠)
-    area.addEventListener('change', onCommit);
-    return h('div', { class: 'io' }, [head, area]);
+    // 파일 버튼은 두 입력칸 바깥에 두어 Tab이 입력 → 기대 출력으로 이동하게 합니다.
+    return h('div', { class: 'io' }, fileAfter ? [area, head] : [head, area]);
+};
+
+const createBody = (test: TestCase, callbacks: Callbacks) => {
+    const body = h('div', { class: 'test-body' });
+    if (test.kind === 'custom') {
+        body.append(
+            editable(
+                '입력',
+                test.input,
+                '입력값',
+                (v) => callbacks.onChangeCustom(test.id, { input: v }),
+                (v) => callbacks.onReplaceCustom(test.id, { input: v })
+            ),
+            editable(
+                '기대 출력',
+                test.expected,
+                '비우면 비교하지 않고 출력만 봅니다',
+                (v) => callbacks.onChangeCustom(test.id, { expected: v }),
+                (v) => callbacks.onReplaceCustom(test.id, { expected: v }),
+                true
+            )
+        );
+    } else {
+        body.append(plainBlock('입력', test.input));
+    }
+    body.append(h('div', { class: 'test-output' }));
+    // 카드 아래 동작: 이것만 실행 · 복제(예제) / 삭제(내 테스트)
+    const link = (text: string, onclick: () => void, extra = '', title?: string) =>
+        h('button', { class: `link-button ${extra}`, type: 'button', title, onclick }, text);
+    body.append(
+        h('div', { class: 'test-actions' }, [
+            link('이 테스트만 실행', () => callbacks.onRunOne(test)),
+            test.kind === 'sample'
+                ? link(
+                      '테스트 복제',
+                      () => callbacks.onDuplicate(test),
+                      '',
+                      '이 예제의 입력과 출력을 고칠 수 있는 내 테스트로 복사합니다'
+                  )
+                : link(
+                      '이 테스트 삭제',
+                      () => callbacks.onDeleteCustom(test.id),
+                      'link-button-danger'
+                  ),
+        ])
+    );
+    return body;
 };
 
 export const renderTest = (
@@ -326,7 +376,8 @@ export const renderTest = (
     judge: JudgeContext,
     /** 지금 언어에 BOJ가 적용하는 시간 제한 (모르면 null) */
     judgeLimitMs: number | null,
-    callbacks: Callbacks
+    callbacks: Callbacks,
+    existing?: HTMLElement
 ): HTMLElement => {
     // 실행 중일 때만 제목 앞에 스피너를 둡니다.
     let spinner: HTMLElement | null = null;
@@ -369,58 +420,39 @@ export const renderTest = (
             break;
     }
 
-    const row = h(
-        'button',
-        {
+    const card = existing ?? h('article', { 'data-id': test.id });
+    const failed = verdict && (isBadVerdict(verdict) || verdict === 'engine-error');
+    card.className = `test ${open ? 'open' : ''} ${failed ? 'is-fail' : ''}`;
+    const row =
+        card.querySelector('button.test-row') ??
+        h('button', {
             class: 'test-row',
             type: 'button',
-            'aria-expanded': String(open),
             onclick: () => callbacks.onToggle(test.id),
-        },
-        [
-            spinner ?? '',
-            h('span', { class: 'test-name' }, test.label),
-            verdictText,
-            // 접혀 있을 때 입력 첫 줄을 미리 보여 줍니다.
-            h('span', { class: 'test-preview' }, open ? '' : inputPreview(test.input)),
-            h('span', { class: `test-time ${slow || memory?.warning ? 'is-slow' : ''}` }, [
-                time ?? '',
-                memory && time ? ` · ${memory.label}` : '',
-            ]),
-            h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›'),
-        ]
+        });
+    if (!existing) card.append(row);
+    row.setAttribute('aria-expanded', String(open));
+    row.replaceChildren(
+        spinner ?? '',
+        h('span', { class: 'test-name' }, test.label),
+        verdictText,
+        // 접혀 있을 때 입력 첫 줄을 미리 보여 줍니다.
+        h('span', { class: 'test-preview' }, open ? '' : inputPreview(test.input)),
+        h(
+            'span',
+            { title: memory?.note, class: `test-time ${slow || memory?.warning ? 'is-slow' : ''}` },
+            [time ?? '', memory && time ? ` · ${memory.label}` : '']
+        ),
+        h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›')
     );
-
-    const card = h('article', {
-        class: `test ${open ? 'open' : ''} ${verdict && (isBadVerdict(verdict) || verdict === 'engine-error') ? 'is-fail' : ''}`,
-        'data-id': test.id,
-    });
-    card.append(row);
-    if (!open) return card;
-
-    const body = h('div', { class: 'test-body' });
-    if (test.kind === 'custom') {
-        body.append(
-            editable(
-                '입력',
-                test.input,
-                '입력값',
-                (v) => callbacks.onChangeCustom(test.id, { input: v }),
-                (v) => callbacks.onReplaceCustom(test.id, { input: v }),
-                () => callbacks.onCommitCustom(test.id)
-            ),
-            editable(
-                '출력',
-                test.expected,
-                '비우면 비교하지 않고 출력만 봅니다',
-                (v) => callbacks.onChangeCustom(test.id, { expected: v }),
-                (v) => callbacks.onReplaceCustom(test.id, { expected: v }),
-                () => callbacks.onCommitCustom(test.id)
-            )
-        );
-    } else {
-        body.append(plainBlock('입력', test.input));
+    // 실행·판정이 갱신될 때 입력칸과 버튼은 그대로 둡니다.
+    if (!open) {
+        card.querySelector('.test-body')?.remove();
+        return card;
     }
+    if (!card.querySelector('.test-body')) card.append(createBody(test, callbacks));
+    const body = card.querySelector<HTMLElement>('.test-output')!;
+    body.replaceChildren();
     if (state.phase === 'done') {
         const { stdout, stderr } = state.result.output;
         if (verdict === 'fail') {
@@ -473,7 +505,6 @@ export const renderTest = (
             );
         }
         if (state.result.notice) body.append(h('p', { class: 'io-note' }, state.result.notice));
-        if (memory?.note) body.append(h('p', { class: 'io-note' }, memory.note));
         if (memory?.warning) body.append(h('p', { class: 'io-note io-note-warn' }, memory.warning));
         if ((verdict === 'pass' || verdict === 'fail') && usesTolerance(test, judge)) {
             body.append(
@@ -508,27 +539,5 @@ export const renderTest = (
         }
         if (state.preview) showPreview(body, state.preview);
     }
-
-    // 카드 아래 동작: 이것만 실행 · 복제(예제) / 삭제(내 테스트)
-    const link = (text: string, onclick: () => void, extra = '', title?: string) =>
-        h('button', { class: `link-button ${extra}`, type: 'button', title, onclick }, text);
-    body.append(
-        h('div', { class: 'test-actions' }, [
-            link('이 테스트만 실행', () => callbacks.onRunOne(test)),
-            test.kind === 'sample'
-                ? link(
-                      '테스트 복제',
-                      () => callbacks.onDuplicate(test),
-                      '',
-                      '이 예제의 입력과 출력을 고칠 수 있는 내 테스트로 복사합니다'
-                  )
-                : link(
-                      '이 테스트 삭제',
-                      () => callbacks.onDeleteCustom(test.id),
-                      'link-button-danger'
-                  ),
-        ])
-    );
-    card.append(body);
     return card;
 };

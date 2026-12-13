@@ -185,6 +185,19 @@ export class CodeEditor {
         this.view.focus();
     }
 
+    /** 결과 패널이 열릴 때 보이던 편집 줄만 따라갑니다. 다른 줄을 읽는 중이면 그대로 둡니다. */
+    get cursorVisible() {
+        const caret = this.view.coordsAtPos(this.view.state.selection.main.head);
+        const rect = this.view.scrollDOM.getBoundingClientRect();
+        return caret && caret.top < rect.bottom && caret.bottom > rect.top;
+    }
+
+    revealCursor() {
+        this.view.dispatch({
+            effects: EditorView.scrollIntoView(this.view.state.selection.main.head),
+        });
+    }
+
     /** 고른 글자(한 줄, 짧은 것만), 없으면 커서가 놓인 단어. 검색어를 미리 채울 때 씁니다. */
     selectedWord() {
         const { state } = this.view;
