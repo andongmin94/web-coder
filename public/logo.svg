@@ -1,13 +1,38 @@
 <svg width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect width="200" height="200" rx="75" fill="url(#paint0_linear_2344_10)"/>
-<rect x="4" y="4" width="192" height="192" rx="71" stroke="white" stroke-opacity="0.3" stroke-width="8"/>
-<path d="M134.25 123L156.75 100.5L134.25 78" stroke="white" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M66.75 78L44.25 100.5L66.75 123" stroke="white" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M114.562 55.5L86.4375 145.5" stroke="white" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
 <defs>
-<linearGradient id="paint0_linear_2344_10" x1="100" y1="0" x2="100" y2="200" gradientUnits="userSpaceOnUse">
-<stop stop-color="#005CD8"/>
-<stop offset="1" stop-color="#003E91"/>
-</linearGradient>
+  <linearGradient id="tile" x1="0" y1="0" x2="200" y2="200" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#0F1A3A"/>
+    <stop offset="1" stop-color="#060B1C"/>
+  </linearGradient>
+  <filter id="glow" x="0" y="0" width="200" height="200" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+    <feGaussianBlur stdDeviation="9"/>
+    <feColorMatrix values="0 0 0 0 .302  0 0 0 0 .545  0 0 0 0 1  0 0 0 .9 0"/>
+  </filter>
+  <pattern id="scan" width="200" height="6" patternUnits="userSpaceOnUse">
+    <rect y="2" width="200" height="2" fill="#000" fill-opacity=".28"/>
+  </pattern>
+  <g id="w" shape-rendering="crispEdges">
+    <rect x="41.5" y="54.5" width="26" height="13" fill="#2f5bff"/>
+    <rect x="132.5" y="54.5" width="26" height="13" fill="#2f5bff"/>
+    <rect x="41.5" y="67.5" width="26" height="13" fill="#2f5bff"/>
+    <rect x="132.5" y="67.5" width="26" height="13" fill="#2f5bff"/>
+    <rect x="41.5" y="80.5" width="26" height="13" fill="#5e9bff"/>
+    <rect x="93.5" y="80.5" width="13" height="13" fill="#5e9bff"/>
+    <rect x="132.5" y="80.5" width="26" height="13" fill="#5e9bff"/>
+    <rect x="41.5" y="93.5" width="26" height="13" fill="#9ccbff"/>
+    <rect x="80.5" y="93.5" width="39" height="13" fill="#9ccbff"/>
+    <rect x="132.5" y="93.5" width="26" height="13" fill="#9ccbff"/>
+    <rect x="41.5" y="106.5" width="52" height="13" fill="#9ccbff"/>
+    <rect x="106.5" y="106.5" width="52" height="13" fill="#9ccbff"/>
+    <rect x="41.5" y="119.5" width="39" height="13" fill="#d6ecff"/>
+    <rect x="119.5" y="119.5" width="39" height="13" fill="#d6ecff"/>
+    <rect x="41.5" y="132.5" width="26" height="13" fill="#ffffff"/>
+    <rect x="132.5" y="132.5" width="26" height="13" fill="#ffffff"/>
+  </g>
 </defs>
+<rect width="200" height="200" rx="50" fill="url(#tile)"/>
+<rect x="4" y="4" width="192" height="192" rx="46" stroke="#fff" stroke-opacity=".3" stroke-width="8"/>
+<use href="#w" filter="url(#glow)"/>
+<use href="#w"/>
+<rect width="200" height="200" rx="50" fill="url(#scan)"/>
 </svg>
