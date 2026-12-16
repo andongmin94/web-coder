@@ -1,7 +1,8 @@
 import { test } from 'node:test';
+import { clock } from './steady-parse.ts';
 import assert from 'node:assert/strict';
 import { EditorState, type Transaction } from '@codemirror/state';
-import { indentUnit } from '@codemirror/language';
+import { indentUnit, syntaxTreeAvailable } from '@codemirror/language';
 import { cpp } from '@codemirror/lang-cpp';
 import { python } from '@codemirror/lang-python';
 import { smartBackspace } from './backspace.ts';
@@ -38,4 +39,22 @@ test('그 밖에는 기본 Backspace에 맡김 (내용 있는 줄, Python, 완�
     assert.equal(press('cpp', 'int main() {\n    |a();\n}').handled, false);
     assert.equal(press('cpp', 'int main() {\n|\n}').handled, false);
     assert.equal(press('python', 'def f():\n    x = 1\n    |').handled, false);
+});
+
+test('문법 분석이 덜 끝난 긴 코드에서도 맞는 들여쓰기를 찾음', () => {
+    const body = '    a(1, 2);\n'.repeat(2000);
+    const doc = `int main() {\n${body}    \n}`;
+    const pos = doc.length - 2;
+    // 시계가 부를 때마다 1초씩 가서, 처음 분석이 곧바로 시간 제한에 걸리게 합니다.
+    let now = 0;
+    clock.mock.mockImplementation(() => (now += 1000));
+    let state = EditorState.create({
+        doc,
+        selection: { anchor: pos },
+        extensions: [cpp(), indentUnit.of('    ')],
+    });
+    clock.mock.mockImplementation(() => now);
+    assert.equal(syntaxTreeAvailable(state, pos), false);
+    assert.equal(smartBackspace({ state, dispatch: (tr) => (state = tr.state) }), true);
+    assert.equal(state.doc.toString(), `int main() {\n${body.trimEnd()}\n}`);
 });

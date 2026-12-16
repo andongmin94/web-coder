@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import './steady-parse.ts';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { formatCode, mapPosition, minimalChange, setFormatWasmLoader } from './format.ts';

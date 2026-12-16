@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import './steady-parse.ts';
 import assert from 'node:assert/strict';
 import { EditorState } from '@codemirror/state';
 import { ensureSyntaxTree } from '@codemirror/language';

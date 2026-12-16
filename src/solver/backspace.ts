@@ -5,7 +5,8 @@
 // Python은 들여쓰기가 곧 블록이라 기본 동작(한 단계씩 내어쓰기)을 그대로 둡니다.
 // 그 밖의 경우는 기본 Backspace(들여쓰기 안에서는 한 단계씩, 괄호 쌍 지우기 등)에 맡깁니다.
 import { EditorSelection, type StateCommand } from '@codemirror/state';
-import { getIndentation, language } from '@codemirror/language';
+import { language } from '@codemirror/language';
+import { indentationAt } from './indentation.ts';
 
 export const smartBackspace: StateCommand = ({ state, dispatch }) => {
     const sel = state.selection;
@@ -17,7 +18,7 @@ export const smartBackspace: StateCommand = ({ state, dispatch }) => {
     if (pos !== line.to || line.length === 0 || line.text.trim() !== '') return false;
     if (line.text.includes('\t')) return false;
 
-    const proper = getIndentation(state, line.from);
+    const proper = indentationAt(state, line.from);
     if (proper === null) return false;
     if (line.length > proper) {
         dispatch(

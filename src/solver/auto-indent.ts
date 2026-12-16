@@ -9,7 +9,8 @@ import {
     type Transaction,
     type TransactionSpec,
 } from '@codemirror/state';
-import { getIndentation, getIndentUnit, language, syntaxTree } from '@codemirror/language';
+import { getIndentUnit, language, syntaxTree } from '@codemirror/language';
+import { indentationAt } from './indentation.ts';
 
 const leading = (text: string) => /^[ \t]*/.exec(text)![0];
 const columns = (ws: string, tabSize: number) =>
@@ -39,7 +40,7 @@ const inStringOrComment = (state: EditorState, pos: number) =>
 /** 줄 n을 문법상 맞는 들여쓰기로 옮기려면 몇 칸인지 (모르면 null) */
 const deltaFor = (state: EditorState, n: number) => {
     const line = state.doc.line(n);
-    const want = getIndentation(state, line.from);
+    const want = indentationAt(state, line.from);
     if (want === null) return null;
     return want - columns(leading(line.text), state.tabSize);
 };
@@ -168,7 +169,7 @@ export const emptyLineIndent = (state: EditorState, pos: number) => {
     const indent =
         state.facet(language)?.name === 'python'
             ? pythonBlankIndent(state, line.number)
-            : getIndentation(state, line.from);
+            : indentationAt(state, line.from);
     return indent ? indent : null;
 };
 

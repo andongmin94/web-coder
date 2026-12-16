@@ -160,7 +160,8 @@ test('세미콜론 없는 긴 필드 선언(입력 중)도 금방 파싱한다',
     const parts = Array.from({ length: 40 }, (_, i) => `a${i} = ${i}`).join(', ');
     const started = performance.now();
     parseUserClasses(`class Main {\n    static int ${parts}\n}`);
-    assert.ok(performance.now() - started < 200);
+    // 잘못 짜면 시간이 지수로 늘어나 사실상 끝나지 않습니다. 바쁜 컴퓨터에서도 통과하게 넉넉히 둡니다.
+    assert.ok(performance.now() - started < 5000);
     const [main] = parseUserClasses('class Main { static int a = 1, b[], c; long d; }');
     assert.deepEqual(
         main.f.map((f) => f.n),

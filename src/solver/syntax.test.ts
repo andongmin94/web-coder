@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import './steady-parse.ts';
 import assert from 'node:assert/strict';
 import { highlightTree, tagHighlighter } from '@lezer/highlight';
 import { SYNTAX } from './syntax.ts';
