@@ -140,9 +140,15 @@ test('완전히 빈 줄에서 글자를 치면 들여쓰기부터, Tab은 한 �
     // 닫는 괄호는 그 뒤 다시 맞춰집니다.
     const closing = type(make('cpp', 'int main() {\n    if (x) {\n        a();\n|\n}'), '}');
     assert.equal(show(closing), 'int main() {\n    if (x) {\n        a();\n    }|\n}');
+    // Python은 맨 앞에서 치면 그 자리에 (블록을 끝내고 바깥에 쓰는 경우)
     assert.equal(
-        show(type(make('python', 'def f():\n    x = 1\n|'), 'y')),
-        'def f():\n    x = 1\n    y|'
+        show(type(make('python', 'for i in a:\n    if x:\n        s = 0\n|'), 'p')),
+        'for i in a:\n    if x:\n        s = 0\np|'
+    );
+    // Python 빈 줄에서도 Tab은 들여쓰기 자리로
+    assert.equal(
+        show(run(make('python', 'def f():\n    x = 1\n|'), insertTab)),
+        'def f():\n    x = 1\n    |'
     );
     // 맨 바깥(0칸)이면 그대로
     assert.equal(show(type(make('cpp', 'int x;\n|'), 'i')), 'int x;\ni|');

@@ -193,11 +193,14 @@ const pythonBlankIndent = (state: EditorState, lineNumber: number) => {
 /**
  * 비어 있는 줄에서 글자를 치면 들여쓰기를 먼저 넣습니다. (커서가 맨 앞에 있어도 제자리에서 시작)
  * 닫는 괄호 등은 그 뒤 indentOnInput이 다시 맞춥니다.
+ * Python은 빼둡니다. 들여쓰기가 곧 블록이라, 블록을 끝내려고 맨 앞에서 치면 그 자리에 써야 합니다.
+ * (Python 빈 줄에서도 Tab은 들여쓰기 자리로 한 번에 갑니다)
  */
 const emptyLineTypingFilter = EditorState.transactionFilter.of((tr) => {
     if (!tr.docChanged || !tr.isUserEvent('input.type')) return tr;
     const state = tr.startState;
     if (state.selection.ranges.length !== 1 || !state.selection.main.empty) return tr;
+    if (state.facet(language)?.name === 'python') return tr;
     let typed = '';
     let count = 0;
     tr.changes.iterChanges((fromA, toA, _fb, _tb, text) => {
