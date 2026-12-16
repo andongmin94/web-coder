@@ -100,6 +100,8 @@ type Callbacks = {
     onRunOne: (test: TestCase) => void;
     /** 예제를 고칠 수 있는 내 테스트로 복사 */
     onDuplicate: (test: TestCase) => void;
+    /** 예제의 해설 (없으면 null) */
+    explanationOf: (test: TestCase) => HTMLElement | null;
 };
 
 /** 접힌 카드에 보여 줄 입력 첫 줄 (여러 줄이면 줄 수도) */
@@ -346,6 +348,14 @@ const createBody = (test: TestCase, callbacks: Callbacks) => {
         body.append(plainBlock('입력', test.input));
     }
     body.append(h('div', { class: 'test-output' }));
+    const explanation = callbacks.explanationOf(test);
+    if (explanation)
+        body.append(
+            h('div', { class: 'io test-explanation' }, [
+                h('div', { class: 'io-label' }, [h('span', { class: 'io-title' }, '해설')]),
+                explanation,
+            ])
+        );
     // 카드 아래 동작: 이것만 실행 · 복제(예제) / 삭제(내 테스트)
     const link = (text: string, onclick: () => void, extra = '', title?: string) =>
         h('button', { class: `link-button ${extra}`, type: 'button', title, onclick }, text);

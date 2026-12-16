@@ -1201,6 +1201,23 @@ textarea {
     text-decoration: underline;
 }
 
+/* 예제 해설: 문제 본문과 같은 모양, 크기만 예제 칸에 맞춤 */
+.test-explanation {
+    min-width: 0;
+    overflow-x: auto;
+    color: var(--boj-text);
+    font: 14px/1.7 var(--ui);
+}
+
+.test-explanation .problem-text > :last-child {
+    margin-bottom: 0;
+}
+
+.test-explanation .problem-section-content pre {
+    max-height: none;
+    font-size: 15px;
+}
+
 .test-actions {
     display: flex;
     gap: 16px;

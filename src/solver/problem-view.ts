@@ -66,21 +66,51 @@ const copyButton = (content: HTMLElement) => {
     return button;
 };
 
+/** BOJ 본문 속 수식을 KaTeX로 그립니다. */
+const renderMath = (root: HTMLElement) => {
+    try {
+        renderMathInElement(root, {
+            delimiters: [
+                { left: '$$', right: '$$', display: true },
+                { left: '\\[', right: '\\]', display: true },
+                { left: '$', right: '$', display: false },
+                { left: '\\(', right: '\\)', display: false },
+            ],
+            ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
+            throwOnError: false,
+        });
+    } catch {
+        // 수식 렌더 실패 시 원문 그대로 둡니다.
+    }
+};
+
+/** 예제 n(1부터)의 해설. 일부 문제에만 있고, BOJ는 예제 출력 바로 아래에 제목 없이 둡니다. */
+export const renderSampleExplanation = (problem: ProblemData, n: number) => {
+    const section = problem.sections.find((s) => s.id === `sample_explain_${n}`);
+    if (!section) return null;
+    const content = h('div', { class: 'problem-section-content' });
+    content.innerHTML = sanitize(section.html);
+    renderMath(content);
+    return content;
+};
+
 const isSample = (id: string) => /^sample(input|output)\d+$/.test(id);
 
 const renderSection = (section: ProblemData['sections'][number]) => {
     const content = h('div', { class: 'problem-section-content' });
     content.innerHTML = sanitize(section.html);
+    // 제목이 없는 칸(예제 해설)에 빈 제목 줄을 만들지 않습니다.
+    if (!section.title) return h('section', { class: 'problem-section' }, [content]);
     const title = h('span', {}, [section.title, isSample(section.id) ? copyButton(content) : '']);
     return h('section', { class: 'problem-section' }, [h('h2', {}, [title]), content]);
 };
 
 export const renderProblem = (container: HTMLElement, problem: ProblemData) => {
     const body = h('div', { class: 'problem-body' });
-    // 예제 입력·출력은 오른쪽 예제 목록에 있으므로 본문에서는 뺍니다.
+    // 예제 입력·출력과 그 해설은 오른쪽 예제 목록에 있으므로 본문에서는 뺍니다.
     // (예제로 읽어 들이지 못한 칸, 예: 그림으로 된 예제는 그대로 둡니다)
     const inTests = (id: string) => {
-        const n = /^sample(?:input|output)(\d+)$/.exec(id)?.[1];
+        const n = /^sample(?:input|output|_explain_)(\d+)$/.exec(id)?.[1];
         return n !== undefined && problem.samples[Number(n) - 1] !== undefined;
     };
     const sections = problem.sections.filter((section) => !inTests(section.id));
@@ -100,21 +130,7 @@ export const renderProblem = (container: HTMLElement, problem: ProblemData) => {
     }
     container.replaceChildren(body);
     container.scrollTop = 0;
-
-    try {
-        renderMathInElement(body, {
-            delimiters: [
-                { left: '$$', right: '$$', display: true },
-                { left: '\\[', right: '\\]', display: true },
-                { left: '$', right: '$', display: false },
-                { left: '\\(', right: '\\)', display: false },
-            ],
-            ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
-            throwOnError: false,
-        });
-    } catch {
-        // 수식 렌더 실패 시 원문 그대로 둡니다.
-    }
+    renderMath(body);
 };
 
 /** 문제 데이터가 아직 없을 때: BOJ는 문제 페이지를 직접 열어야 본문을 줍니다. */

@@ -24,6 +24,7 @@ import { els } from './elements.ts';
 import { createIntelRegistry } from './intel-registry.ts';
 import { setupLanguagePicker } from './language-picker.ts';
 import { createProblemPane } from './problem-pane.ts';
+import { renderSampleExplanation } from './problem-view.ts';
 import { createResultsView } from './results-view.ts';
 import { createRunController } from './run-controller.ts';
 import { setupSplit } from './split.ts';
@@ -78,6 +79,7 @@ const results = createResultsView({
     editor,
     store,
     runOne: (id) => runTests(new Set([id])),
+    sampleExplanation: renderSampleExplanation,
 });
 
 const runner = createRunController({ state, els, editor, pool, store, results, showToast });

@@ -1,5 +1,6 @@
 // 결과 패널: 예제·내 테스트 카드 목록과 상태 줄 (카드 하나의 모양은 tests-view.ts)
 import { judgeMemoryLimitMB, problemTimeLimitMs, type RuntimeKey } from '../shared/languages.ts';
+import type { ProblemData } from '../shared/protocol.ts';
 import type { Preview } from '../runner/output.ts';
 import type { CodeStore } from './code-store.ts';
 import { verdictSummary } from './decisions.ts';
@@ -39,6 +40,8 @@ export const createResultsView = (deps: {
     store: CodeStore;
     /** 카드의 "이 테스트만 실행" */
     runOne: (id: string) => void;
+    /** 예제 n(1부터)의 해설 (problem-view.ts. 브라우저에서만 불러올 수 있어 밖에서 받습니다) */
+    sampleExplanation: (problem: ProblemData, n: number) => HTMLElement | null;
 }) => {
     const { state, els, editor, store } = deps;
 
@@ -101,6 +104,12 @@ export const createResultsView = (deps: {
     const callbacks = {
         onJumpToSource: jumpToSource,
         onRunOne: (test: TestCase) => deps.runOne(test.id),
+        explanationOf: (test: TestCase) => {
+            const n = /^sample-(\d+)$/.exec(test.id)?.[1];
+            return n && state.problem
+                ? deps.sampleExplanation(state.problem, Number(n) + 1)
+                : null;
+        },
         onToggle: (id: string) => {
             setOpen(id, !isOpen(id));
             const test = allTests().find((t) => t.id === id);
