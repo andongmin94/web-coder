@@ -15,7 +15,10 @@ test('수정 제출을 보기만 하면 초안을 유지하고 실패한 저장�
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'chrome');
     Object.defineProperty(globalThis, 'chrome', {
         configurable: true,
-        value: { storage: { local: { set }, onChanged: { addListener() {} } } },
+        value: {
+            runtime: { id: 'webcoder' },
+            storage: { local: { set }, onChanged: { addListener() {} } },
+        },
     });
     t.after(() => {
         if (previous) Object.defineProperty(globalThis, 'chrome', previous);
@@ -56,4 +59,20 @@ test('수정 제출을 보기만 하면 초안을 유지하고 실패한 저장�
     assert.deepEqual(db['tests:1000'], state.customTests);
     store.saveCodeNow();
     assert.equal(set.mock.callCount(), 4);
+
+    // 확장이 다시 로드되면 chrome.storage는 부르는 순간 예외를 던집니다. 실행·제출이 멈추지 않고 알려야 합니다.
+    Object.defineProperty(globalThis, 'chrome', {
+        configurable: true,
+        value: {
+            runtime: {},
+            get storage() {
+                throw new Error('Extension context invalidated.');
+            },
+        },
+    });
+    editor.value = 'edited again';
+    store.saveCodeNow();
+    await setImmediate();
+    assert.equal(showToast.mock.callCount(), 2);
+    assert.match(String(showToast.mock.calls[1].arguments[0]), /새로고침/);
 });

@@ -194,8 +194,33 @@ kbd {
 
 #app {
     display: grid;
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     height: 100vh;
+}
+
+/* 확장이 다시 로드되어 연결이 끊겼을 때의 안내 (connection.ts) */
+.disconnected {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px 12px;
+    padding: 8px 14px;
+    background: #cf222e;
+    color: #fff;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.disconnected[hidden] {
+    display: none;
+}
+
+.disconnected .btn {
+    height: 27px;
+    border-color: transparent;
+    background: #fff;
+    color: #1f2328;
 }
 
 /* ── 문제 제목 (문제 패널 맨 위, 백준 문제 페이지처럼) ─────────────────────────────── */
@@ -466,6 +491,7 @@ kbd {
 
 /* ── 패널 ─────────────────────────────── */
 #panes {
+    grid-row: 2;
     display: grid;
     transition:
         grid-template-columns 180ms ease,

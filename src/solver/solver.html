@@ -8,6 +8,13 @@
     </head>
     <body>
         <div id="app">
+            <div id="disconnected" class="disconnected" role="alert" hidden>
+                <span
+                    >웹 코더가 업데이트되어 연결이 끊겼습니다. 지금부터 고친 코드는 저장되지 않으니,
+                    코드를 복사한 뒤 새로고침(F5)해 주세요.</span
+                >
+                <button id="copy-code" class="btn" type="button">코드 복사</button>
+            </div>
             <main id="panes">
                 <section id="problem-pane" class="pane" aria-label="문제">
                     <header class="problem-head">

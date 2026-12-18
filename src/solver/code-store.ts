@@ -3,6 +3,7 @@
 // 코드는 고칠 때마다 0.4초 모아서, 내 테스트도 칸에 입력할 때마다가 아니라 모아서 저장합니다.
 // 에디터에 불러온 코드와 마지막 저장에 성공한 코드를 기준으로 변경을 감지합니다.
 // 과거 제출을 확인하거나 실행하기만 했을 때는 작성 중인 다른 초안을 덮어쓰지 않습니다.
+import { failureMessage } from './connection.ts';
 import type { CodeEditor } from './editor.ts';
 import type { SolverState } from './state.ts';
 import { storage, type CustomTest } from './storage.ts';
@@ -37,8 +38,10 @@ export const createCodeStore = (deps: {
             if (!saveErrorShown) {
                 saveErrorShown = true;
                 showToast(
-                    `저장하지 못했습니다. ${error instanceof Error ? error.message : String(error)}. ` +
-                        '저장하지 못한 내용은 따로 복사해 두세요.',
+                    failureMessage(
+                        `저장하지 못했습니다. ${error instanceof Error ? error.message : String(error)}. ` +
+                            '저장하지 못한 내용은 따로 복사해 두세요.'
+                    ),
                     'error'
                 );
             }

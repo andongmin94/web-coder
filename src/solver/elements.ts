@@ -34,6 +34,8 @@ export const els = {
     statusBox: $('#status'),
     compileBox: $('#compile-box'),
     toast: $('#toast'),
+    disconnected: $('#disconnected'),
+    copyCode: $<HTMLButtonElement>('#copy-code'),
 };
 
 export type Elements = typeof els;

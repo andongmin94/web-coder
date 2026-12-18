@@ -31,7 +31,8 @@ const get = async <T>(key: string): Promise<T | undefined> => {
     return data[key] as T | undefined;
 };
 
-const set = (key: string, value: unknown) => chrome.storage.local.set({ [key]: value });
+// async: 연결이 끊기면 chrome.storage는 부르는 순간 예외를 던집니다. 저장 실패로 처리되도록 Promise로 바꿉니다.
+const set = async (key: string, value: unknown) => chrome.storage.local.set({ [key]: value });
 
 /**
  * 설정은 읽고-고쳐-쓰기라서 연달아 바꾸면 앞의 변경이 덮어써질 수 있습니다.
@@ -59,7 +60,7 @@ export const storage = {
 
     /** 언어(런타임)별 내 템플릿. 없으면 undefined (기본 템플릿 사용) */
     getTemplate: (runtime: string) => get<string>(`template:${runtime}`),
-    setTemplate: (runtime: string, code: string | null) =>
+    setTemplate: async (runtime: string, code: string | null) =>
         code === null
             ? chrome.storage.local.remove(`template:${runtime}`)
             : set(`template:${runtime}`, code),

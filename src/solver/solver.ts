@@ -16,6 +16,7 @@ import {
 import { RUNTIMES, resolveLanguages, type ResolvedLanguage } from '../shared/languages.ts';
 import { RunnerPool } from '../runner/pool.ts';
 import { createCodeStore } from './code-store.ts';
+import { failureMessage, watchConnection } from './connection.ts';
 import { chooseInitialLanguage } from './decisions.ts';
 import { h } from './dom.ts';
 import { CodeEditor } from './editor.ts';
@@ -115,7 +116,10 @@ const switchLanguage = async (lang: ResolvedLanguage, initialCode?: string) => {
         if (seq === switchSeq) {
             els.languageSelect.value = state.current?.id ?? '';
             languagePicker.refresh();
-            showToast('코드를 불러오지 못했습니다. 언어를 다시 선택해 주세요.', 'error');
+            showToast(
+                failureMessage('코드를 불러오지 못했습니다. 언어를 다시 선택해 주세요.'),
+                'error'
+            );
         }
         return;
     } finally {
@@ -326,6 +330,7 @@ document.addEventListener('keydown', (e) => {
 });
 const resultsCollapse = createResultsCollapse(els, editor);
 const search = setupWebSearch(els, showToast);
+watchConnection(els, () => editor.value);
 // CodeMirror의 Ctrl+G(줄 이동)도 열리지 않게 편집기보다 먼저 Ctrl+Alt+G를 받습니다.
 document.addEventListener(
     'keydown',
