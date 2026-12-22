@@ -15,6 +15,7 @@ const BASE = [
     'climits',
     'cmath',
     'complex',
+    'condition_variable',
     'cstdarg',
     'cstddef',
     'cstdint',
@@ -27,6 +28,7 @@ const BASE = [
     'forward_list',
     'fstream',
     'functional',
+    'future',
     'initializer_list',
     'iomanip',
     'ios',
@@ -39,6 +41,7 @@ const BASE = [
     'locale',
     'map',
     'memory',
+    'mutex',
     'new',
     'numeric',
     'optional',
@@ -54,6 +57,7 @@ const BASE = [
     'streambuf',
     'string',
     'string_view',
+    'thread',
     'tuple',
     'type_traits',
     'typeindex',
@@ -262,6 +266,29 @@ __attribute__((used)) int __wrap___main_void() {
 }
 }
 #endif
+// WASI에는 스레드가 없어 pthread_create가 실패만 합니다. std::thread, std::async가 되도록, 스레드를 만들면
+// 그 자리에서 끝까지 실행합니다. 다른 스레드가 깨워 주기를 기다리는 코드는 끝나지 않으므로 알리고 멈춥니다.
+#include <pthread.h>
+#include <cstdlib>
+extern "C" {
+__attribute__((weak)) int pthread_create(pthread_t *__restrict id, const pthread_attr_t *__restrict, void *(*run)(void *), void *__restrict arg) {
+    static unsigned long next = 0;
+    *id = (pthread_t)(++next * 16);
+    run(arg);
+    return 0;
+}
+__attribute__((weak)) int pthread_join(pthread_t, void **) { return 0; }
+__attribute__((weak)) int pthread_detach(pthread_t) { return 0; }
+__attribute__((weak)) int pthread_cond_wait(pthread_cond_t *__restrict, pthread_mutex_t *__restrict) {
+    static unsigned waits = 0;
+    if (++waits > 1u << 20) {
+        std::fflush(stdout);
+        std::fputs("로컬 실행기는 스레드를 만든 순서대로 하나씩 끝까지 실행하므로, 다른 스레드를 기다리는 코드는 실행할 수 없습니다.\\n", stderr);
+        std::abort();
+    }
+    return 0;
+}
+}
 // 깊은 재귀 모드(src/runner/deep-stack.ts)가 새 스택으로 넘어갈 때 부르는 import. 링크에서 지워지지 않게 export로 붙잡아 둡니다.
 extern "C" {
 __attribute__((import_module("webcoder"), import_name("grow"))) void __webcoder_grow(int);

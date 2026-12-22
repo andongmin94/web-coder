@@ -4,6 +4,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
+import { patchYowasp } from './src/runner/yowasp-patch.ts';
 
 const watch = process.argv.includes('--watch');
 const outdir = 'dist';
@@ -118,6 +119,17 @@ const workerSourcePlugin: esbuild.Plugin = {
     },
 };
 
+/** YoWASP clang의 느린 파일 쓰기를 고칩니다. (src/runner/yowasp-patch.ts) */
+const yowaspPlugin: esbuild.Plugin = {
+    name: 'yowasp',
+    setup(build) {
+        build.onLoad({ filter: /@yowasp[\\/]clang[\\/]gen[\\/]bundle\.js$/ }, async (args) => ({
+            contents: patchYowasp(await readFile(args.path, 'utf8')),
+            loader: 'js',
+        }));
+    },
+};
+
 const common: esbuild.BuildOptions = {
     bundle: true,
     outdir,
@@ -144,6 +156,7 @@ const entries: esbuild.BuildOptions[] = [
     {
         // YoWASP 번들은 import.meta.url 기준으로 리소스를 찾으므로 ESM 모듈 워커로 dist/clang/에 둡니다.
         entryPoints: { 'clang/compiler-worker': 'src/runner/compiler-worker.ts' },
+        plugins: [yowaspPlugin],
         format: 'esm',
         define: {
             COMPILER_VERSION: JSON.stringify(clangPkg.version),

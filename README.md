@@ -119,7 +119,10 @@ src/
 │  ├─ deep-stack.ts  # 깊은 재귀 모드: wasm 후처리 + JSPI 스택 전환 (C++, Java, Python, QuickJS)
 │  ├─ jspi.ts        # JSPI 지원 여부, 스택 한계 에러 판별
 │  ├─ java-debug.ts  # Java 스택 트레이스: 결과물의 디버그 정보로 주소 → 클래스·메서드·줄 번호
-│  ├─ cpp-header.ts / cpp-pbds.ts # bits/stdc++.h, 빠른 입출력, GCC 호환 헤더
+│  ├─ cpp-build.ts   # C++ 컴파일 옵션과 헤더 목록
+│  ├─ cpp-header.ts / cpp-pbds.ts / cpp-gnu.ts / cpp-simd.ts # bits/stdc++.h, 빠른 입출력, GCC 호환 헤더, AVX2 내장 함수
+│  ├─ yowasp-patch.ts # 빌드할 때 YoWASP clang의 느린 파일 쓰기를 고침
+│  ├─ python-shims.ts # WASI Python에 없는 기능 (threading, asyncio, zlib, ctypes)
 │  ├─ wasi.ts        # WASI 실행, 기본 파일 시스템 캐시
 │  └─ tar.ts         # tar 파서
 ├─ sandbox/          # node.js 실행, Java 컴파일·실행용 sandbox 페이지 (eval 허용, extension API 없음)

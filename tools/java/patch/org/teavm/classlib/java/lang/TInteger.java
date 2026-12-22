@@ -451,4 +451,16 @@ public class TInteger extends TNumber implements TComparable<TInteger> {
     public static int sum(int a, int b) {
         return a + b;
     }
+
+    public static int parseUnsignedInt(String s) {
+        return parseUnsignedInt(s, 10);
+    }
+
+    public static int parseUnsignedInt(String s, int radix) {
+        long value = Long.parseLong(s, radix);
+        if (value < 0 || value > 0xffffffffL) {
+            throw new NumberFormatException("For input string: \"" + s + "\"");
+        }
+        return (int) value;
+    }
 }

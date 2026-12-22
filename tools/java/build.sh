@@ -44,6 +44,7 @@ sed -i "s/^teavm = \".*\"/teavm = \"$TEAVM_VERSION\"/" "$SRC/gradle/libs.version
 # TeaVM의 코드 생성기와 런타임을 같은 버전의 소스에서 함께 패치합니다.
 # 빌드용 복제본에서 매번 원본을 꺼내 덧씌우므로 패치가 누적되지 않습니다.
 git -C "$SRC" show HEAD:compiler/build.gradle > "$SRC/compiler/build.gradle"
+git -C "$SRC" show HEAD:javac/build.gradle > "$SRC/javac/build.gradle"
 compiler_src=compiler/src/main/java
 for lib in core classlib; do
     jar="teavm-$lib-$TEAVM_VERSION-sources.jar"
@@ -53,8 +54,12 @@ for lib in core classlib; do
 done
 core="$WORK_DIR/teavm-core-$TEAVM_VERSION-sources.jar"
 unzip -qo "$core" org/teavm/backend/wasm/{generate/methods/WasmCodeGenerator,dependencies/WasmGCDependencies}.java -d "$SRC/$compiler_src"
-unzip -qo "$core" org/teavm/model/transformation/BoundCheckInsertion.java org/teavm/backend/wasm/runtime/WasmGCSupport.java -d "$SRC/$compiler_src"
-unzip -qo "$WORK_DIR/teavm-classlib-$TEAVM_VERSION-sources.jar" org/teavm/classlib/java/util/TArrayList.java -d "$SRC/webcoder-rt"
+unzip -qo "$core" org/teavm/{model/transformation/BoundCheckInsertion,flow/FlowReconstruction}.java org/teavm/backend/wasm/{runtime/WasmGCSupport,transformation/CoroutineTransformation}.java -d "$SRC/$compiler_src"
+# teavm.patch가 고치는 클래스 라이브러리 소스 (webcoder-rt/...)
+RT_PATCHED=()
+while IFS= read -r f; do RT_PATCHED+=("$f"); done < <(tr -d '\r' < "$HERE/teavm.patch" | sed -n 's|^--- a/webcoder-rt/||p')
+rm -rf "$SRC/webcoder-rt"
+unzip -qo "$WORK_DIR/teavm-classlib-$TEAVM_VERSION-sources.jar" "${RT_PATCHED[@]}" -d "$SRC/webcoder-rt"
 compiler="$compiler_src/org/teavm/javac/Compiler.java"
 git -C "$SRC" show "HEAD:$compiler" > "$SRC/$compiler"
 cp "$HERE/patch/UserReflection.java" "$SRC/$compiler_src/org/teavm/javac/"
@@ -68,15 +73,17 @@ rm -rf "$DIST" && mkdir -p "$DIST"
 unzip -q -o "$SRC/compiler/build/distributions/dist.zip" -d "$DIST"
 
 # ── 패치 ─────────────────────────────────────────────────────────────
-CL=$(find "$GRADLE_USER_HOME/caches" -name "teavm-classlib-$TEAVM_VERSION.jar" | head -1)
-IO=$(find "$GRADLE_USER_HOME/caches" -name "teavm-interop-$TEAVM_VERSION.jar" | head -1)
+CL=$(find "$GRADLE_USER_HOME/caches/modules-2" -name "teavm-classlib-$TEAVM_VERSION.jar" | head -1)
+IO=$(find "$GRADLE_USER_HOME/caches/modules-2" -name "teavm-interop-$TEAVM_VERSION.jar" | head -1)
 # @Rename, @JSBody 등 클래스 라이브러리 소스가 쓰는 애너테이션
-CORE=$(find "$GRADLE_USER_HOME/caches" -name "teavm-core-$TEAVM_VERSION.jar" | head -1)
-JSO=$(find "$GRADLE_USER_HOME/caches" -name "teavm-jso-$TEAVM_VERSION.jar" | head -1)
+CORE=$(find "$GRADLE_USER_HOME/caches/modules-2" -name "teavm-core-$TEAVM_VERSION.jar" | head -1)
+JSO=$(find "$GRADLE_USER_HOME/caches/modules-2" -name "teavm-jso-$TEAVM_VERSION.jar" | head -1)
+JSO_APIS=$(find "$GRADLE_USER_HOME/caches/modules-2" -name "teavm-jso-apis-$TEAVM_VERSION.jar" | head -1)
+PLATFORM=$(find "$GRADLE_USER_HOME/caches/modules-2" -name "teavm-platform-$TEAVM_VERSION.jar" | head -1)
 GEN="$WORK_DIR/patch-gen"
 OUT="$WORK_DIR/patch-out"
 rm -rf "$GEN" "$OUT"
-mkdir -p "$GEN/rt/org/teavm/classlib/java/util" "$GEN/sdk/java/util" "$OUT/rt" "$OUT/sdk"
+mkdir -p "$GEN/rt/org/teavm/classlib/java/util" "$GEN/sdk/java/util" "$OUT/rt" "$OUT/sdk" "$OUT/java"
 
 gen() { # template package scanner exception out
     sed -e "s/__PACKAGE__/$2/g" -e "s/__SCANNER__/$3/g" -e "s/__EXCEPTION__/$4/g" "$HERE/patch/templates/$1.java.tmpl" >"$5"
@@ -90,11 +97,11 @@ gen InputMismatchException java.util Scanner InputMismatchException "$GEN/sdk/ja
 # (원본과 같은 Java 17 바이트코드)
 RT_SOURCES=(
     "$(winpath "$SRC/$compiler_src/org/teavm/backend/wasm/runtime/WasmGCSupport.java")"
-    "$(winpath "$SRC/webcoder-rt/org/teavm/classlib/java/util/TArrayList.java")"
 )
+for f in "${RT_PATCHED[@]}"; do RT_SOURCES+=("$(winpath "$SRC/webcoder-rt/$f")"); done
 while IFS= read -r f; do RT_SOURCES+=("$(winpath "$HERE/patch/$f")"); done < <(cd "$HERE/patch" && find org -name '*.java' | sort)
 "$(exe javac)" --release 17 -nowarn -encoding UTF-8 \
-    -cp "$(winpath "$CL")$SEP$(winpath "$IO")$SEP$(winpath "$CORE")$SEP$(winpath "$JSO")" -d "$(winpath "$OUT/rt")" \
+    -cp "$(winpath "$CL")$SEP$(winpath "$IO")$SEP$(winpath "$CORE")$SEP$(winpath "$JSO")$SEP$(winpath "$JSO_APIS")$SEP$(winpath "$PLATFORM")" -d "$(winpath "$OUT/rt")" \
     "${RT_SOURCES[@]}" \
     "$(winpath "$GEN/rt/org/teavm/classlib/java/util/TScanner.java")" \
     "$(winpath "$GEN/rt/org/teavm/classlib/java/util/TInputMismatchException.java")"
@@ -111,6 +118,13 @@ node "$HERE/classlib-archive.mjs" put "$DIST/runtime-classlib-teavm.bin" "$ROOT/
 node "$HERE/classlib-archive.mjs" put "$DIST/compile-classlib-teavm.bin" "$ROOT/public/java/compile-classlib.bin" \
     "java/util/Scanner.class=$OUT/sdk/java/util/Scanner.class" \
     "java/util/InputMismatchException.class=$OUT/sdk/java/util/InputMismatchException.class"
+
+# TeaVM에 없는 java.* 클래스(java.util.concurrent 등)와, 고친 런타임 클래스에 새로 생긴 공개 멤버의 시그니처
+JAVA_SOURCES=()
+while IFS= read -r f; do JAVA_SOURCES+=("$(winpath "$HERE/patch/$f")"); done < <(cd "$HERE/patch" && find java -name '*.java' | sort)
+"$(exe javac)" -source 17 -target 17 -nowarn -Xlint:-options -encoding UTF-8 --patch-module "java.base=$(winpath "$HERE/patch")" \
+    -d "$(winpath "$OUT/java")" "${JAVA_SOURCES[@]}"
+(cd "$ROOT" && node "$HERE/install-classlib.mjs" "$OUT/rt" "$OUT/java" "$JAVA_HOME/lib/ct.sym")
 
 # ThreadGroup을 받는 Thread 생성자 추가 (클래스 파일을 직접 고침)
 node "$HERE/patch-thread.mjs"

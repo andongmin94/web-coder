@@ -3,7 +3,8 @@
 // - tree<Key, Mapped, Cmp, rb_tree_tag, tree_order_statistics_node_update>
 //   : insert/erase/find/lower_bound/upper_bound/find_by_order/order_of_key (모두 O(log n), 트립)
 // - gp_hash_table / cc_hash_table: std::unordered_map / unordered_set
-// pb_ds의 priority_queue, trie, rope는 지원하지 않습니다.
+// - priority_queue와 <ext/rope>는 cpp-gnu.ts에 있습니다. trie는 지원하지 않습니다.
+import { PBDS_EXTRA } from './cpp-gnu.ts';
 
 const ASSOC_CONTAINER = `#pragma once
 #pragma GCC system_header
@@ -405,6 +406,7 @@ const FORWARD = '#pragma once\n#include <ext/pb_ds/assoc_container.hpp>\n';
 export const PBDS_TREE = {
     pb_ds: {
         'assoc_container.hpp': ASSOC_CONTAINER,
+        ...PBDS_EXTRA,
         'tree_policy.hpp': FORWARD,
         'hash_policy.hpp': FORWARD,
         'tag_and_trait.hpp': FORWARD,
@@ -414,4 +416,4 @@ export const PBDS_TREE = {
 
 /** GCC의 <bits/extc++.h> */
 export const BITS_EXTCXX =
-    '#pragma once\n#include <bits/stdc++.h>\n#include <ext/pb_ds/assoc_container.hpp>\n';
+    '#pragma once\n#include <bits/stdc++.h>\n#include <ext/pb_ds/assoc_container.hpp>\n#include <ext/pb_ds/priority_queue.hpp>\n#include <ext/rope>\n';

@@ -32,7 +32,13 @@ unzip -q python-3.13.17-wasi_sdk-24.zip -d py
 
 ## 알려진 한계
 
-- `zlib` 모듈이 없습니다. (이 빌드에 포함되지 않음)
+- 이 빌드에 없는 것은 [src/runner/python-shims.ts](../../src/runner/python-shims.ts)가 순수 Python으로 채웁니다.
+    - `threading.Thread`, `ThreadPoolExecutor`: 스레드가 없어, `start()`/`submit()`한 자리에서 끝까지 실행합니다.
+      다른 스레드가 나중에 깨워 주기를 기다리는 코드(생산자·소비자 등)는 되지 않습니다.
+    - `asyncio`: 소켓 없이 도는 이벤트 루프. 네트워크와 하위 프로세스는 되지 않습니다.
+    - `zlib`(`gzip`, `zipfile` 포함): 압축률은 네이티브보다 낮고 느립니다. 압축 결과의 바이트는 네이티브와 다를 수 있습니다.
+    - `ctypes`: 정수·실수 타입, 배열, 구조체만. C 라이브러리 함수는 부를 수 없습니다.
+- `numpy`는 없습니다. 가져오면 이유를 알리는 `ImportError`가 납니다.
 - `lru_cache`를 붙인 함수처럼 C 코드를 거치는 재귀는 깊이 약 9,600까지 됩니다. (네이티브 CPython과 비슷)
   WASI 빌드는 C 재귀 제한(`Py_C_RECURSION_LIMIT`)이 5000으로 고정이라 원래는 약 1,600에서 `RecursionError`가
   났는데, 빌드할 때 스레드 상태를 만드는 `new_threadstate`의 처음 값을 30000으로 바꿉니다.

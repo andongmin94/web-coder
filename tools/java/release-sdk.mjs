@@ -151,9 +151,10 @@ export const parseClass = (data) => {
 
 /**
  * 멤버를 걸러 클래스 파일을 다시 씁니다. 상위 타입, 제네릭 시그니처, 속성은 그대로입니다.
+ * allowed가 null이면 모두 남깁니다.
  * extra: 숨은 상위 타입에서 내려 받아 이 클래스에 다시 선언할 메서드 (상수 풀 항목은 뒤에 붙임)
  */
-const filterMembers = (cls, allowed, extra = []) => {
+export const filterMembers = (cls, allowed, extra = [], extraFields = []) => {
     const u16 = (v) => {
         const x = Buffer.alloc(2);
         x.writeUInt16BE(v);
@@ -170,7 +171,7 @@ const filterMembers = (cls, allowed, extra = []) => {
         return count++;
     };
     const isInterface = (cls.access & 0x0200) !== 0;
-    const copied = extra.map((m) => {
+    const copy = (m) => {
         // 클래스에 붙일 때는 abstract를 뗍니다. (사용자 클래스가 상속해도 구현을 요구하지 않게)
         const access = isInterface ? m.access : m.access & ~0x0400;
         const attrs = m.signature
@@ -182,9 +183,12 @@ const filterMembers = (cls, allowed, extra = []) => {
               ]
             : [u16(0)];
         return Buffer.concat([u16(access), u16(addUtf8(m.name)), u16(addUtf8(m.desc)), ...attrs]);
-    });
-    const fields = cls.fields.filter((m) => allowed.has(m.key));
-    const methods = cls.methods.filter((m) => allowed.has(m.key));
+    };
+    const copied = extra.map(copy);
+    const copiedFields = extraFields.map(copy);
+    const keep = (m) => !allowed || allowed.has(m.key);
+    const fields = cls.fields.filter(keep);
+    const methods = cls.methods.filter(keep);
     const head = Buffer.from(cls.b.subarray(0, 10));
     head.writeUInt16BE(count, 8);
     return Buffer.concat([
@@ -192,8 +196,9 @@ const filterMembers = (cls, allowed, extra = []) => {
         cls.b.subarray(10, cls.cpEnd),
         ...pool,
         cls.b.subarray(cls.cpEnd, cls.membersStart),
-        u16(fields.length),
+        u16(fields.length + copiedFields.length),
         ...fields.map((m) => m.raw),
+        ...copiedFields,
         u16(methods.length + copied.length),
         ...methods.map((m) => m.raw),
         ...copied,

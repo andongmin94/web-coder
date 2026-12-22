@@ -8,6 +8,7 @@ import { OutputCollector, OutputLimitError } from './output.ts';
 import type { ProcessOutput } from './types.ts';
 
 type WasiCall = (...args: number[]) => number;
+const EINVAL = 28;
 
 const assetURL = (path: string) => new URL(`/${path}`, self.location.origin).href;
 
@@ -102,7 +103,7 @@ export const createStdin = (input: string) => {
             const view = new DataView(memory);
             let total = 0;
             for (const [ptr, len] of iovecs(view, iovs, count)) {
-                const n = Math.min(len, bytes.length - pos);
+                const n = Math.max(0, Math.min(len, bytes.length - pos));
                 new Uint8Array(memory, ptr, n).set(bytes.subarray(pos, pos + n));
                 pos += n;
                 total += n;
@@ -110,7 +111,38 @@ export const createStdin = (input: string) => {
             }
             return total;
         },
+        /** 읽던 위치는 그대로 두고 offset부터 읽습니다. (pread, mmap) */
+        pread(memory: ArrayBuffer, iovs: number, count: number, offset: number): number {
+            const saved = pos;
+            pos = Math.min(offset, bytes.length);
+            const total = this.read(memory, iovs, count);
+            pos = saved;
+            return total;
+        },
+        /** 위치를 옮기고 새 위치를 돌려줍니다. 처음보다 앞이면 null (whence: 0 SET, 1 CUR, 2 END) */
+        seek(offset: number, whence: number): number | null {
+            const next = offset + (whence === 0 ? 0 : whence === 1 ? pos : bytes.length);
+            if (next < 0) return null;
+            pos = next;
+            return next;
+        },
+        size: bytes.length,
+        bytes,
     };
+};
+
+/**
+ * fd_filestat_get(0). runno는 표준 입력을 크기 0인 문자 장치로 답해서,
+ * `os.read(0, os.fstat(0).st_size)`나 fstat+mmap으로 읽는 코드가 빈 입력을 받았습니다.
+ * 백준은 표준 입력이 파일이므로 크기가 있는 일반 파일로 답합니다.
+ */
+const writeStdinStat = (memory: ArrayBuffer, ptr: number, size: number) => {
+    const REGULAR_FILE = 4;
+    const view = new DataView(memory, ptr, 64);
+    for (let i = 0; i < 64; i += 8) view.setBigUint64(i, 0n, true);
+    view.setUint8(16, REGULAR_FILE);
+    view.setBigUint64(24, 1n, true); // 링크 수
+    view.setBigUint64(32, BigInt(size), true);
 };
 
 /**
@@ -203,6 +235,17 @@ export const runWasi = async (
 ): Promise<WasiRun> => {
     const out = new OutputCollector();
     const input = createStdin(stdin);
+    // 백준(Linux)처럼 /dev/stdin을 열면 입력을 처음부터 읽습니다.
+    const now = new Date();
+    fs = {
+        ...fs,
+        '/dev/stdin': {
+            path: '/dev/stdin',
+            mode: 'binary',
+            content: input.bytes,
+            timestamps: { access: now, modification: now, change: now },
+        },
+    };
     const sink = createTextSink((fd, text) => out.write(fd, text));
     // 표준 입출력은 아래 fd_read·fd_write가 직접 처리하므로 runno의 콜백은 쓰이지 않습니다.
     const wasi = new WASI({
@@ -230,6 +273,42 @@ export const runWasi = async (
                 if (fd !== 0) return (base.fd_read as WasiCall)(fd, iovs, count, nread);
                 const n = input.read(memoryOf(), iovs, count);
                 new DataView(memoryOf()).setUint32(nread, n, true);
+                return 0;
+            },
+            fd_pread: (fd: number, iovs: number, count: number, offset: bigint, nread: number) => {
+                if (fd !== 0)
+                    return (base.fd_pread as (...args: unknown[]) => number)(
+                        fd,
+                        iovs,
+                        count,
+                        offset,
+                        nread
+                    );
+                const n = input.pread(memoryOf(), iovs, count, Number(offset));
+                new DataView(memoryOf()).setUint32(nread, n, true);
+                return 0;
+            },
+            fd_seek: (fd: number, offset: bigint, whence: number, result: number) => {
+                if (fd !== 0)
+                    return (base.fd_seek as (...args: unknown[]) => number)(
+                        fd,
+                        offset,
+                        whence,
+                        result
+                    );
+                const at = input.seek(Number(offset), whence);
+                if (at === null) return EINVAL;
+                new DataView(memoryOf()).setBigUint64(result, BigInt(at), true);
+                return 0;
+            },
+            fd_tell: (fd: number, result: number) => {
+                if (fd !== 0) return (base.fd_tell as WasiCall)(fd, result);
+                new DataView(memoryOf()).setBigUint64(result, BigInt(input.seek(0, 1) ?? 0), true);
+                return 0;
+            },
+            fd_filestat_get: (fd: number, result: number) => {
+                if (fd !== 0) return (base.fd_filestat_get as WasiCall)(fd, result);
+                writeStdinStat(memoryOf(), result, input.size);
                 return 0;
             },
             fd_write: (fd: number, iovs: number, count: number, nwritten: number) => {

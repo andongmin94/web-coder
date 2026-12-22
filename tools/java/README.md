@@ -58,6 +58,17 @@ CI에서는 Temurin 11을 사용합니다. 로컬에서 더 높은 버전의 JDK
     - `java/io/TStreamTokenizer.java`: `nval`을 Java처럼 자릿수를 쌓아 계산 (긴 수에서 값이 달랐음)
     - `java/util/TAbstractList.java`: 다 쓴 반복자의 `next()`는 `NoSuchElementException`
     - `java/lang/TEnum.java`: `compareTo`는 순서 번호의 차이
+- `patch/java/**`, `install-classlib.mjs`
+  TeaVM에 없는 `java.util.concurrent`(`ExecutorService`, `ForkJoinPool`, `CompletableFuture`, `ConcurrentHashMap` 등),
+  `atomic`, `locks`, `StringJoiner` 등을 직접 구현한 것입니다. TeaVM은 `T*` 클래스가 없으면 원래 이름의 클래스를 쓰므로,
+  컴파일한 클래스를 두 아카이브에 같은 이름으로 넣습니다. 고친 `T*` 클래스에 새로 생긴 공개 멤버의 시그니처도 javac SDK에 추가합니다.
+- `teavm.patch`의 `CoroutineTransformation.java`
+  `else` 안에만 스레드를 기다리는 호출(`wait`, `synchronized`, `sleep` 등)이 있는 `if`에서, `then`을 마친 뒤 `else`까지
+  실행하던 TeaVM 버그를 고칩니다. (TeaVM 0.17.0-dev-7)
+- `teavm.patch`의 `FlowReconstruction.java`, `WasmCodeGenerator.java`
+  반복문과 `try`가 겹칠 때 `finally`나 뒤따르는 코드를 빠뜨리거나 `unreachable`로 멈추던 TeaVM 버그를 고칩니다. (TeaVM 0.17.0-dev-7)
+- `teavm.patch`의 `javac/build.gradle`
+  javac가 컴파일할 때 계산하는 `1 / 0`, `Integer.MIN_VALUE / -1`이 wasm 오류로 컴파일러를 멈추던 것을 고칩니다.
 - `patch-thread.mjs`
   TeaVM의 `Thread`에 없는 `Thread(ThreadGroup, Runnable, String, long)` 계열 생성자와 `ThreadGroup`을 추가합니다.
   (`new Thread(null, r, "", 1 << 26).start()` 관용구용. 스레드 그룹과 스택 크기는 무시)
@@ -72,7 +83,8 @@ CI에서는 Temurin 11을 사용합니다. 로컬에서 더 높은 버전의 JDK
 ## 알려진 한계
 
 - 브라우저의 호출 스택 한계는 깊은 재귀 모드(`src/runner/deep-stack.ts`)로 넘깁니다. JSPI가 없는 브라우저(Chrome 136 이하)에서는 재귀 깊이가 약 4천~9천을 넘으면 `StackOverflowError`가 납니다.
-- 스레드는 TeaVM이 타이머로 이어 붙여 실행합니다. (한 번에 하나씩 실행되고, 스택 크기 지정은 의미가 없음)
+- 스레드는 TeaVM이 타이머로 이어 붙여 실행합니다. (한 번에 하나씩, 기다리는 곳에서만 바뀌므로 여러 스레드를 써도 빨라지지 않고, 스택 크기 지정은 의미가 없음)
+- 객체 배열 클래스의 이름(`String[].class.getSimpleName()`)은 제대로 나오지 않습니다. (`int[].class`는 됨)
 - 리플렉션은 컴파일 대상에 포함된 사용자 클래스 위주로 지원합니다. 런타임에 새 클래스를 읽거나 표준 라이브러리의 임의 멤버를 조회하는 데는 제약이 있습니다.
 - NullPointerException과 일부 표준 라이브러리 예외는 여전히 상세 메시지가 없을 수 있습니다.
 - 스택 트레이스의 클래스 라이브러리 프레임은 TeaVM 소스 기준이라 파일 이름이 `TArrayList.java`처럼 나옵니다.
@@ -80,7 +92,7 @@ CI에서는 Temurin 11을 사용합니다. 로컬에서 더 높은 버전의 JDK
   9자리 이상 float 리터럴(`16777217f`), 비정규수 double 리터럴(`2.5e-310`), `Double.MIN_NORMAL`, 문자열 `+`에 그대로 붙은
   실수 상수(`"" + Double.MIN_VALUE`)는 Java와 다를 수 있습니다. (런타임에 만든 값은 같음. 고치려면 `compiler.wasm`을 다시 빌드해야 함)
 - Java 11의 `Double.toString`은 일부 큰 수에서 필요보다 긴 자릿수를 씁니다(`5.950000000000001E21`). 이 경우는 가장 짧은 표기(`5.95E21`)가 나옵니다.
-- HashMap의 한 칸이 트리로 바뀐 경우(같은 칸에 8개 넘게, 표 크기 64 이상)의 순서는 흉내 내지 않습니다.
+- HashMap과 ConcurrentHashMap의 한 칸이 트리로 바뀐 경우(같은 칸에 8개 넘게, 표 크기 64 이상)의 순서는 흉내 내지 않습니다.
 - 쓰지 않는 형 변환(`(Integer) o;`)은 TeaVM이 없애서 `ClassCastException`이 나지 않습니다.
 - `Scanner`는 `useDelimiter`, `findInLine`, `skip`이 없습니다.
 

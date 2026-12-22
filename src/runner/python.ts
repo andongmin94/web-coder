@@ -3,6 +3,7 @@ import { fetchAsset } from '../shared/assets.ts';
 import { WASI_DEEP_STACK, instrumentDeepStack } from './deep-stack.ts';
 import { jspi } from './jspi.ts';
 import { notifyRestart } from './output.ts';
+import { PYTHON_APPENDS, PYTHON_FILES } from './python-shims.ts';
 import { loadBaseFS, loadModule, runWasi, textFile } from './wasi.ts';
 import type { ProcessOutput } from './types.ts';
 
@@ -12,7 +13,30 @@ const SOURCE = '/main.py';
 // -B: 메모리 파일 시스템에 .pyc를 쓰지 않음, -u: 출력을 바로 내보냄
 const ARGS = ['python', '-B', '-u', SOURCE];
 
-export const warmUpPython = () => Promise.all([loadModule(PYTHON), loadBaseFS(PYTHON_FS)]);
+/** 표준 라이브러리에 빠진 기능을 채운 것 (python-shims.ts) */
+const loadPythonFS = async () => {
+    const fs = await loadBaseFS(PYTHON_FS);
+    const add = (path: string, text: string) => {
+        fs[path] = {
+            ...textFile(path, ''),
+            mode: 'binary',
+            content: new TextEncoder().encode(text),
+        };
+    };
+    for (const [path, text] of Object.entries(PYTHON_FILES)) add(path, text);
+    for (const [path, extra] of Object.entries(PYTHON_APPENDS)) {
+        const original = fs[path]?.content;
+        if (original instanceof Uint8Array) add(path, new TextDecoder().decode(original) + extra);
+    }
+    return fs;
+};
+let pythonFS: ReturnType<typeof loadPythonFS> | null = null;
+
+export const warmUpPython = () => {
+    pythonFS ??= loadPythonFS();
+    pythonFS.catch(() => (pythonFS = null));
+    return Promise.all([loadModule(PYTHON), pythonFS]);
+};
 
 const DEEP_OVERFLOW_NOTE =
     '\n(깊은 재귀 모드에서도 호출 스택이 넘쳤습니다. 백준 채점 환경과는 다를 수 있습니다.)';

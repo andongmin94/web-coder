@@ -264,7 +264,7 @@ public class TLong extends TNumber implements TComparable<TLong> {
         return hashCode(value);
     }
 
-    private static int hashCode(long value) {
+    public static int hashCode(long value) {
         return (int) value ^ (int) (value >>> 32);
     }
 
@@ -439,5 +439,17 @@ public class TLong extends TNumber implements TComparable<TLong> {
     
     public static long sum(long a, long b) {
         return a + b;
+    }
+
+    public static long parseUnsignedLong(String s) {
+        return parseUnsignedLong(s, 10);
+    }
+
+    public static long parseUnsignedLong(String s, int radix) {
+        var value = s == null || s.startsWith("-") ? null : new java.math.BigInteger(s, radix);
+        if (value == null || value.bitLength() > 64) {
+            throw new NumberFormatException("For input string: \"" + s + "\"");
+        }
+        return value.longValue();
     }
 }

@@ -192,3 +192,819 @@
                  boundCheck.setIndex(indexVar);
                  boundCheck.setReceiver(indexVar);
                  boundCheck.setLocation(instruction.getLocation());
+--- a/compiler/src/main/java/org/teavm/backend/wasm/generate/methods/WasmCodeGenerator.java
++++ b/compiler/src/main/java/org/teavm/backend/wasm/generate/methods/WasmCodeGenerator.java
+@@ -284,6 +284,12 @@
+                 break;
+             }
+         }
++        // Try/catch nodes inside the body can also pass exception to the handler that follows this node.
++        if (fallthroughHandler == null && node.blockAfter != null && exceptionHandlers[node.blockAfter.getIndex()]
++                && labels[node.blockAfter.getIndex()] == null) {
++            fallthroughHandler = node.blockAfter;
++            fallthroughHandlerType = handlerType(fallthroughHandler);
++        }
+         var throwableType = throwableType();
+         var catchBlock = builder.block(fallthroughHandlerType);
+         var tryWrapper = catchBlock.block(throwableType);
+--- a/compiler/src/main/java/org/teavm/backend/wasm/transformation/CoroutineTransformation.java
++++ b/compiler/src/main/java/org/teavm/backend/wasm/transformation/CoroutineTransformation.java
+@@ -328,7 +328,8 @@
+
+                 var replacement = new BreakTargetReplacement(target -> {
+                     if (target == conditional.getThenBlock()) {
+-                        return thenWrapper.getBody();
++                        // Leaving the "then" branch must skip the "else" branch.
++                        return wrapper.getBody();
+                     } else if (target == conditional.getElseBlock()) {
+                         return wrapper.getBody();
+                     } else {
+@@ -529,7 +530,7 @@
+             var thenWrapper = new WasmBlock(false);
+             thenWrapper.setType(functionTypes.get(new WasmSignature(Collections.emptyList(), inputTypes)).asBlock());
+             thenWrapper.getBody().add(new WasmIntUnary(WasmIntType.INT32, WasmIntUnaryOperation.EQZ));
+-            thenWrapper.getBody().add(new WasmBranch(conditional.getThenBlock()));
++            thenWrapper.getBody().add(new WasmBranch(thenWrapper.getBody()));
+             thenWrapper.getBody().transferFrom(conditional.getThenBlock());
+             var splitter = new ListSplitter(inputTypes, outputTypes, wrapper.getBody());
+             var first = thenWrapper.getBody().getFirst();
+@@ -548,7 +549,8 @@
+
+             var replacement = new BreakTargetReplacement(target -> {
+                 if (target == conditional.getThenBlock()) {
+-                    return thenWrapper.getBody();
++                    // Leaving the "then" branch must skip the "else" branch.
++                    return wrapper.getBody();
+                 } else if (target == conditional.getElseBlock()) {
+                     return wrapper.getBody();
+                 } else {
+--- a/compiler/src/main/java/org/teavm/flow/FlowReconstruction.java
++++ b/compiler/src/main/java/org/teavm/flow/FlowReconstruction.java
+@@ -15,8 +15,8 @@
+  */
+ package org.teavm.flow;
+
+-import com.carrotsearch.hppc.IntArrayList;
+-import com.carrotsearch.hppc.sorting.IndirectSort;
++import org.teavm.hppc.IntArrayList;
++import org.teavm.hppc.sorting.IndirectSort;
+ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.List;
+@@ -46,9 +46,9 @@
+     private int[][] loopOuterTargets;
+     // For each header of try/catch region: exits of the region which should be placed after it, null if none
+     private int[][] tryExits;
+-    // For each node: whether it leaves some loop and should be placed inside this loop's range,
+-    // right after the node that jumps to it
+-    private boolean[] insideExits;
++    // For each node: loop which it leaves, if it should be placed inside this loop's range,
++    // right after the node that jumps to it, null otherwise
++    private Loop[] insideExits;
+     private boolean[] handlers;
+     private int[] nodeOrder;
+     private int[] nodeIndexes;
+@@ -108,7 +108,7 @@
+     }
+
+     private void reconstructRange(List<FlowTreeNode> target, int end) {
+-        var reconstructor = new RangeReconstructor(target, end);
++        var reconstructor = new RangeReconstructor(target, end, currentTryCatch);
+         reconstructor.reconstruct();
+     }
+
+@@ -117,13 +117,16 @@
+         List<List<FlowTreeNode>> tryCatchLevels = new ArrayList<>();
+         List<FlowTreeNode.TryCatch> openTryCatchNodes = new ArrayList<>();
+         TryCatchInfo localTryCatch;
++        // Try/catches that cover the entire range, so the code that created this reconstructor must create them
++        TryCatchInfo assumedTryCatch;
+         List<FlowTreeNode> target;
+         int end;
+
+-        RangeReconstructor(List<FlowTreeNode> target, int end) {
++        RangeReconstructor(List<FlowTreeNode> target, int end, TryCatchInfo assumedTryCatch) {
+             this.target = target;
+             this.end = end;
+-            localTryCatch = currentTryCatch;
++            this.assumedTryCatch = assumedTryCatch;
++            localTryCatch = assumedTryCatch;
+         }
+
+         void reconstruct() {
+@@ -163,11 +166,12 @@
+         private void reconstructLoop() {
+             var node = nodeOrder[currentIndex];
+             var loop = new FlowTreeNode.Loop(program.basicBlockAt(node));
+-            reconstructRange(loop.body, loopEnds[node]);
+-            var commonTryCatch = commonTryCatch(localTryCatch, currentTryCatch);
+-            closeTryCatches(commonTryCatch, loop.head);
++            var rangeReconstructor = new RangeReconstructor(loop.body, loopEnds[node], currentTryCatch);
++            rangeReconstructor.reconstruct();
++            currentTryCatch = rangeReconstructor.assumedTryCatch;
++            closeTryCatches(commonTryCatch(localTryCatch, currentTryCatch), loop.head);
++            openTryCatches();
+             target.add(loop);
+-            currentTryCatch = commonTryCatch;
+         }
+
+         private void reconstructBlocks(int index) {
+@@ -181,8 +185,7 @@
+                     newBlock.body.add(block);
+                 }
+                 block = newBlock;
+-                var rangeReconstructor = new RangeReconstructor(block.body, endIndex);
+-                rangeReconstructor.localTryCatch = initialTryCatch;
++                var rangeReconstructor = new RangeReconstructor(block.body, endIndex, initialTryCatch);
+                 rangeReconstructor.reconstruct();
+
+                 // Close try/catches that don't cover block's target inside the block. Otherwise, breaking
+@@ -192,8 +195,9 @@
+                     currentTryCatch = tryCatchAfter;
+                     rangeReconstructor.closeTryCatches(currentTryCatch, block.jumpTarget);
+                 }
+-                initialTryCatch = commonTryCatch(initialTryCatch, currentTryCatch);
++                initialTryCatch = rangeReconstructor.assumedTryCatch;
+             }
++            currentTryCatch = initialTryCatch;
+             closeTryCatches(commonTryCatch(localTryCatch, currentTryCatch), firstBlock);
+             openTryCatches();
+             target.add(block);
+@@ -226,6 +230,9 @@
+                     target.add(containingTryCatchNode);
+                 }
+                 localTryCatch = localTryCatch.next;
++                if (tryCatchLevels.isEmpty()) {
++                    assumedTryCatch = commonTryCatch(assumedTryCatch, localTryCatch);
++                }
+             }
+         }
+
+@@ -345,16 +352,22 @@
+     // Successors with higher rank are visited later by DFS, so they are placed closer to the node.
+     // Exits that should stay inside loop's range get the highest rank, so they are placed right after
+     // the jumping node. Other exits get lower rank, so they are placed after the loop. Exception handlers
+-    // get the lowest rank, so that normal control flow can fall through after the end of try block.
++    // get lower rank than other nodes of the same loop, so that normal control flow can fall through after
++    // the end of try block. However, a handler that belongs to the loop must precede exits of the loop,
++    // otherwise loop's range covers these exits, and the code before the loop can't jump to them.
+     private int successorRank(int node, int successor) {
++        var loopDepth = loopDepth(node);
++        var leavesLoop = loopDepth > 0 && commonLoopDepth(node, successor) < loopDepth;
+         if (handlers[successor]) {
+-            return -1;
++            return leavesLoop ? -1 : 1;
+         }
+-        if (insideExits[successor]) {
+-            return 2;
++        // The same node can also be jumped to from outside of the innermost loop, or from another loop.
++        // In this case it must not get into the range of the innermost loop.
++        if (insideExits[successor] != null && contains(insideExits[successor], node)
++                && (!leavesLoop || domTree.dominates(loopGraph.loopAt(node).getHead(), successor))) {
++            return 3;
+         }
+-        var loopDepth = loopDepth(node);
+-        return loopDepth > 0 && commonLoopDepth(node, successor) < loopDepth ? 0 : 1;
++        return leavesLoop ? 0 : 2;
+     }
+
+     // For each loop L consider its candidate exits: nodes X outside of L, such that idom(X) is in L
+@@ -374,7 +387,7 @@
+         var count = program.basicBlockCount();
+         loopFollows = new int[count];
+         Arrays.fill(loopFollows, -1);
+-        insideExits = new boolean[count];
++        insideExits = new Loop[count];
+
+         // Exception handlers are placed according to try/catch structure, so don't consider them as loop exits
+         handlers = new boolean[count];
+@@ -440,7 +453,7 @@
+             for (var i = 0; i < loopCandidates.size(); ++i) {
+                 var candidate = loopCandidates.get(i);
+                 if (candidate != follow) {
+-                    insideExits[candidate] = true;
++                    insideExits[candidate] = loopGraph.loopAt(head);
+                 }
+             }
+         }
+--- a/javac/build.gradle
++++ b/javac/build.gradle
+@@ -16,6 +16,28 @@
+     from downloadJDK.map { it.outputs.files.collect { zipTree(it) } }
+     into layout.buildDirectory.dir("jdk")
+     exclude "**/module-info.java"
++    // Wasm traps on these divisions, so javac's own "catch (ArithmeticException)" never sees them.
++    doLast {
++        fileTree(layout.buildDirectory.dir("jdk")) {
++            include "**/com/sun/tools/javac/comp/ConstFold.java"
++        }.each { file ->
++            def text = file.getText("UTF-8")
++            for (op in ["idiv", "imod", "ldiv", "lmod"]) {
++                def value = op.startsWith("i") ? "intValue" : "longValue"
++                def label = "case ${op}:"
++                if (text.count(label) != 1) {
++                    throw new GradleException("$label not found in $file")
++                }
++                def check = "$label if (${value}(r) == 0) return null;"
++                if (op.endsWith("div")) {
++                    def type = op.startsWith("i") ? "intType" : "longType"
++                    check += " if (${value}(r) == -1) return syms.${type}.constType(-${value}(l));"
++                }
++                text = text.replace(label, check)
++            }
++            file.setText(text, "UTF-8")
++        }
++    }
+ }
+
+ def baseJDKDir = layout.buildDirectory.dir("jdk/jdk25u-${revision}").get()
+--- a/webcoder-rt/org/teavm/classlib/java/io/TFileInputStream.java
++++ b/webcoder-rt/org/teavm/classlib/java/io/TFileInputStream.java
+@@ -15,6 +15,7 @@
+  */
+ package org.teavm.classlib.java.io;
+
++import java.io.FileDescriptor;
+ import java.io.FileNotFoundException;
+ import java.io.IOException;
+ import java.io.InputStream;
+@@ -25,8 +26,14 @@
+ public class TFileInputStream extends InputStream {
+     private static final byte[] ONE_BYTE_BUFFER = new byte[1];
+     private VirtualFileAccessor accessor;
++    /** /dev/stdin, FileDescriptor.in */
++    private InputStream standard;
+
+     public TFileInputStream(TFile file) throws FileNotFoundException {
++        if (file.getPath().equals("/dev/stdin") || file.getPath().equals("/proc/self/fd/0")) {
++            standard = System.in;
++            return;
++        }
+         VirtualFile virtualFile = file.findVirtualFile();
+         if (virtualFile == null || !virtualFile.isFile()) {
+             throw new FileNotFoundException();
+@@ -42,6 +49,10 @@
+         this(new TFile(path));
+     }
+
++    public TFileInputStream(FileDescriptor fd) {
++        standard = System.in;
++    }
++
+     public TFileInputStream(VirtualFileAccessor accessor) {
+         this.accessor = accessor;
+     }
+@@ -55,6 +66,9 @@
+         if (len == 0) {
+             return 0;
+         }
++        if (standard != null) {
++            return standard.read(b, off, len);
++        }
+         ensureOpened();
+         int result = accessor.read(b, off, len);
+         return result > 0 ? result : -1;
+@@ -65,6 +79,9 @@
+         if (n < 0) {
+             throw new IOException("Value must be positive: " + n);
+         }
++        if (standard != null) {
++            return standard.skip(n);
++        }
+         ensureOpened();
+         int last = accessor.tell();
+         accessor.skip((int) n - 1);
+@@ -78,12 +95,16 @@
+
+     @Override
+     public int available() throws IOException {
++        if (standard != null) {
++            return standard.available();
++        }
+         ensureOpened();
+         return Math.max(0, accessor.size() - accessor.tell());
+     }
+
+     @Override
+     public void close() throws IOException {
++        standard = null;
+         if (accessor != null) {
+             accessor.close();
+         }
+@@ -92,6 +113,9 @@
+
+     @Override
+     public int read() throws IOException {
++        if (standard != null) {
++            return standard.read();
++        }
+         ensureOpened();
+         byte[] buffer = ONE_BYTE_BUFFER;
+         int read = accessor.read(buffer, 0, 1);
+--- a/webcoder-rt/org/teavm/classlib/java/io/TFileOutputStream.java
++++ b/webcoder-rt/org/teavm/classlib/java/io/TFileOutputStream.java
+@@ -16,6 +16,7 @@
+
+ package org.teavm.classlib.java.io;
+
++import java.io.FileDescriptor;
+ import java.io.FileNotFoundException;
+ import java.io.IOException;
+ import java.io.OutputStream;
+@@ -26,6 +27,8 @@
+ public class TFileOutputStream extends OutputStream {
+     private static final byte[] ONE_BYTE_BUFFER = new byte[1];
+     private VirtualFileAccessor accessor;
++    /** /dev/stdout, FileDescriptor.out 등 */
++    private OutputStream standard;
+
+     public TFileOutputStream(TFile file) throws FileNotFoundException {
+         this(file, false);
+@@ -40,6 +43,11 @@
+     }
+
+     public TFileOutputStream(TFile file, boolean append) throws FileNotFoundException {
++        String path = file.getPath();
++        if (path.equals("/dev/stdout") || path.equals("/dev/stderr")) {
++            standard = path.equals("/dev/stdout") ? System.out : System.err;
++            return;
++        }
+         if (file.getName().isEmpty()) {
+             throw new FileNotFoundException("Invalid file name");
+         }
+@@ -62,6 +70,10 @@
+         }
+     }
+
++    public TFileOutputStream(FileDescriptor fd) {
++        standard = fd == FileDescriptor.err ? System.err : System.out;
++    }
++
+     public TFileOutputStream(VirtualFileAccessor accessor) {
+         this.accessor = accessor;
+     }
+@@ -72,18 +84,30 @@
+         if (off < 0 || len < 0 || off > b.length - len) {
+             throw new IndexOutOfBoundsException();
+         }
++        if (standard != null) {
++            standard.write(b, off, len);
++            return;
++        }
+         ensureOpened();
+         accessor.write(b, off, len);
+     }
+
+     @Override
+     public void flush() throws IOException {
++        if (standard != null) {
++            standard.flush();
++            return;
++        }
+         ensureOpened();
+         accessor.flush();
+     }
+
+     @Override
+     public void close() throws IOException {
++        if (standard != null) {
++            standard.flush();
++            standard = null;
++        }
+         if (accessor != null) {
+             accessor.close();
+         }
+@@ -92,6 +116,10 @@
+
+     @Override
+     public void write(int b) throws IOException {
++        if (standard != null) {
++            standard.write(b);
++            return;
++        }
+         ensureOpened();
+         byte[] buffer = ONE_BYTE_BUFFER;
+         buffer[0] = (byte) b;
+--- a/webcoder-rt/org/teavm/classlib/java/io/TPrintStream.java
++++ b/webcoder-rt/org/teavm/classlib/java/io/TPrintStream.java
+@@ -303,4 +303,17 @@
+         print(c);
+         return this;
+     }
++
++    public void print(float f) {
++        print(String.valueOf(f));
++    }
++
++    public void print(boolean b) {
++        print(String.valueOf(b));
++    }
++
++    public void println(char[] s) {
++        print(s);
++        println();
++    }
+ }
+--- a/webcoder-rt/org/teavm/classlib/java/lang/TClass.java
++++ b/webcoder-rt/org/teavm/classlib/java/lang/TClass.java
+@@ -123,6 +123,10 @@
+                     result = classInfo.itemType().classObject().getSimpleName() + "[]";
+                 } else if (getEnclosingClass() == null) {
+                     var name = getName();
++                    if (name == null) {
++                        // 배열의 원소로만 쓰인 기본형은 이름 정보가 없습니다.
++                        name = primitiveName();
++                    }
+                     int lastDollar = name.lastIndexOf('$');
+                     if (lastDollar != -1) {
+                         name = name.substring(lastDollar + 1);
+@@ -790,4 +794,29 @@
+         }
+         return classesCache.clone();
+     }
++
++    private String primitiveName() {
++        switch (classInfo.primitiveKind()) {
++            case ClassInfo.PrimitiveKind.BOOLEAN:
++                return "boolean";
++            case ClassInfo.PrimitiveKind.BYTE:
++                return "byte";
++            case ClassInfo.PrimitiveKind.SHORT:
++                return "short";
++            case ClassInfo.PrimitiveKind.CHAR:
++                return "char";
++            case ClassInfo.PrimitiveKind.INT:
++                return "int";
++            case ClassInfo.PrimitiveKind.LONG:
++                return "long";
++            case ClassInfo.PrimitiveKind.FLOAT:
++                return "float";
++            case ClassInfo.PrimitiveKind.DOUBLE:
++                return "double";
++            case ClassInfo.PrimitiveKind.VOID:
++                return "void";
++            default:
++                return "";
++        }
++    }
+ }
+--- a/webcoder-rt/org/teavm/classlib/java/lang/TMath.java
++++ b/webcoder-rt/org/teavm/classlib/java/lang/TMath.java
+@@ -1106,4 +1106,17 @@
+
+         return Float.intBitsToFloat((bits & (1 << 31)) | (exponent << 23) | mantissa);
+     }
++
++    public static long multiplyFull(int x, int y) {
++        return (long) x * y;
++    }
++
++    public static long multiplyHigh(long x, long y) {
++        long x1 = x >> 32;
++        long x2 = x & 0xFFFFFFFFL;
++        long y1 = y >> 32;
++        long y2 = y & 0xFFFFFFFFL;
++        long t = x1 * y2 + (x2 * y2 >>> 32);
++        return x1 * y1 + (t >> 32) + ((t & 0xFFFFFFFFL) + x2 * y1 >> 32);
++    }
+ }
+--- a/webcoder-rt/org/teavm/classlib/java/lang/TRuntime.java
++++ b/webcoder-rt/org/teavm/classlib/java/lang/TRuntime.java
+@@ -117,4 +117,8 @@
+             return 0;
+         }
+     }
+-}
+\ No newline at end of file
++
++    public long maxMemory() {
++        return totalMemory();
++    }
++}
+--- a/webcoder-rt/org/teavm/classlib/java/lang/TThread.java
++++ b/webcoder-rt/org/teavm/classlib/java/lang/TThread.java
+@@ -23,14 +23,18 @@
+ import org.teavm.runtime.Fiber;
+
+ public class TThread extends TObject implements TRunnable {
++    public static final int MIN_PRIORITY = 1;
++    public static final int NORM_PRIORITY = 5;
++    public static final int MAX_PRIORITY = 10;
+     private static TThread mainThread = new TThread("main");
+     private static TThread currentThread = mainThread;
+     private static int nextId = 1;
++    private static int nextNumber;
+     private static int activeCount = 1;
+     private static UncaughtExceptionHandler defaultUncaughtExceptionHandler = new TDefaultUncaughtExceptionHandler();
+     private UncaughtExceptionHandler uncaughtExceptionHandler;
+     private long id;
+-    private int priority;
++    private int priority = NORM_PRIORITY;
+     private boolean daemon;
+     private long timeSliceStart;
+     private int yieldCount;
+@@ -56,7 +60,8 @@
+     }
+
+     public TThread(TRunnable target, String name) {
+-        this.name = name;
++        // OpenJDK처럼 이름 없는 스레드만 Thread-0부터 번호를 붙입니다.
++        this.name = name != null ? name : "Thread-" + nextNumber++;
+         this.target = target;
+         id = nextId++;
+     }
+@@ -284,4 +289,12 @@
+     public interface UncaughtExceptionHandler {
+         void uncaughtException(TThread t, Throwable e);
+     }
++
++    public static void sleep(long millis, int nanos) throws InterruptedException {
++        Thread.sleep(nanos > 0 ? millis + 1 : millis);
++    }
++
++    public static void onSpinWait() {
++        Thread.yield();
++    }
+ }
+--- a/webcoder-rt/org/teavm/classlib/java/util/TArrays.java
++++ b/webcoder-rt/org/teavm/classlib/java/util/TArrays.java
+@@ -1988,4 +1988,257 @@
+             throw new ArrayIndexOutOfBoundsException();
+         }
+     }
++
++    public static void parallelSort(byte[] a) {
++        sort(a);
++    }
++
++    public static void parallelSort(byte[] a, int fromIndex, int toIndex) {
++        sort(a, fromIndex, toIndex);
++    }
++
++    public static void parallelSort(char[] a) {
++        sort(a);
++    }
++
++    public static void parallelSort(char[] a, int fromIndex, int toIndex) {
++        sort(a, fromIndex, toIndex);
++    }
++
++    public static void parallelSort(short[] a) {
++        sort(a);
++    }
++
++    public static void parallelSort(short[] a, int fromIndex, int toIndex) {
++        sort(a, fromIndex, toIndex);
++    }
++
++    public static void parallelSort(int[] a) {
++        sort(a);
++    }
++
++    public static void parallelSort(int[] a, int fromIndex, int toIndex) {
++        sort(a, fromIndex, toIndex);
++    }
++
++    public static void parallelSort(long[] a) {
++        sort(a);
++    }
++
++    public static void parallelSort(long[] a, int fromIndex, int toIndex) {
++        sort(a, fromIndex, toIndex);
++    }
++
++    public static void parallelSort(float[] a) {
++        sort(a);
++    }
++
++    public static void parallelSort(float[] a, int fromIndex, int toIndex) {
++        sort(a, fromIndex, toIndex);
++    }
++
++    public static void parallelSort(double[] a) {
++        sort(a);
++    }
++
++    public static void parallelSort(double[] a, int fromIndex, int toIndex) {
++        sort(a, fromIndex, toIndex);
++    }
++
++    public static int compare(boolean[] a, boolean[] b) {
++        if (a == null || b == null) {
++            return a == b ? 0 : a == null ? -1 : 1;
++        }
++        for (int i = 0; i < a.length && i < b.length; i++) {
++            int c = Boolean.compare(a[i], b[i]);
++            if (c != 0) {
++                return c;
++            }
++        }
++        return a.length - b.length;
++    }
++
++    public static int compare(byte[] a, byte[] b) {
++        if (a == null || b == null) {
++            return a == b ? 0 : a == null ? -1 : 1;
++        }
++        for (int i = 0; i < a.length && i < b.length; i++) {
++            int c = Byte.compare(a[i], b[i]);
++            if (c != 0) {
++                return c;
++            }
++        }
++        return a.length - b.length;
++    }
++
++    public static int compare(char[] a, char[] b) {
++        if (a == null || b == null) {
++            return a == b ? 0 : a == null ? -1 : 1;
++        }
++        for (int i = 0; i < a.length && i < b.length; i++) {
++            int c = Character.compare(a[i], b[i]);
++            if (c != 0) {
++                return c;
++            }
++        }
++        return a.length - b.length;
++    }
++
++    public static int compare(short[] a, short[] b) {
++        if (a == null || b == null) {
++            return a == b ? 0 : a == null ? -1 : 1;
++        }
++        for (int i = 0; i < a.length && i < b.length; i++) {
++            int c = Short.compare(a[i], b[i]);
++            if (c != 0) {
++                return c;
++            }
++        }
++        return a.length - b.length;
++    }
++
++    public static int compare(int[] a, int[] b) {
++        if (a == null || b == null) {
++            return a == b ? 0 : a == null ? -1 : 1;
++        }
++        for (int i = 0; i < a.length && i < b.length; i++) {
++            int c = Integer.compare(a[i], b[i]);
++            if (c != 0) {
++                return c;
++            }
++        }
++        return a.length - b.length;
++    }
++
++    public static int compare(long[] a, long[] b) {
++        if (a == null || b == null) {
++            return a == b ? 0 : a == null ? -1 : 1;
++        }
++        for (int i = 0; i < a.length && i < b.length; i++) {
++            int c = Long.compare(a[i], b[i]);
++            if (c != 0) {
++                return c;
++            }
++        }
++        return a.length - b.length;
++    }
++
++    public static int compare(float[] a, float[] b) {
++        if (a == null || b == null) {
++            return a == b ? 0 : a == null ? -1 : 1;
++        }
++        for (int i = 0; i < a.length && i < b.length; i++) {
++            int c = Float.compare(a[i], b[i]);
++            if (c != 0) {
++                return c;
++            }
++        }
++        return a.length - b.length;
++    }
++
++    public static int compare(double[] a, double[] b) {
++        if (a == null || b == null) {
++            return a == b ? 0 : a == null ? -1 : 1;
++        }
++        for (int i = 0; i < a.length && i < b.length; i++) {
++            int c = Double.compare(a[i], b[i]);
++            if (c != 0) {
++                return c;
++            }
++        }
++        return a.length - b.length;
++    }
++
++    public static <T extends Comparable<? super T>> int compare(T[] a, T[] b) {
++        return compare(a, b, (x, y) -> x == null ? y == null ? 0 : -1 : y == null ? 1 : x.compareTo(y));
++    }
++
++    public static <T> int compare(T[] a, T[] b, TComparator<? super T> cmp) {
++        if (a == null || b == null) {
++            return a == b ? 0 : a == null ? -1 : 1;
++        }
++        for (int i = 0; i < a.length && i < b.length; i++) {
++            int c = a[i] == b[i] ? 0 : cmp.compare(a[i], b[i]);
++            if (c != 0) {
++                return c;
++            }
++        }
++        return a.length - b.length;
++    }
++
++    public static <T extends Comparable<? super T>> void parallelSort(T[] a) {
++        sort(a);
++    }
++
++    public static <T extends Comparable<? super T>> void parallelSort(T[] a, int fromIndex, int toIndex) {
++        sort(a, fromIndex, toIndex);
++    }
++
++    public static <T> void parallelSort(T[] a, TComparator<? super T> cmp) {
++        sort(a, cmp);
++    }
++
++    public static <T> void parallelSort(T[] a, int fromIndex, int toIndex, TComparator<? super T> cmp) {
++        sort(a, fromIndex, toIndex, cmp);
++    }
++
++    public static <T> void parallelSetAll(T[] array, IntFunction<? extends T> generator) {
++        setAll(array, generator);
++    }
++
++    public static void parallelSetAll(int[] array, IntUnaryOperator generator) {
++        setAll(array, generator);
++    }
++
++    public static void parallelSetAll(long[] array, IntToLongFunction generator) {
++        setAll(array, generator);
++    }
++
++    public static void parallelSetAll(double[] array, IntToDoubleFunction generator) {
++        setAll(array, generator);
++    }
++
++    public static <T> void parallelPrefix(T[] array, java.util.function.BinaryOperator<T> op) {
++        parallelPrefix(array, 0, array.length, op);
++    }
++
++    public static <T> void parallelPrefix(T[] array, int fromIndex, int toIndex,
++            java.util.function.BinaryOperator<T> op) {
++        for (int i = fromIndex + 1; i < toIndex; i++) {
++            array[i] = op.apply(array[i - 1], array[i]);
++        }
++    }
++
++    public static void parallelPrefix(int[] array, java.util.function.IntBinaryOperator op) {
++        parallelPrefix(array, 0, array.length, op);
++    }
++
++    public static void parallelPrefix(int[] array, int fromIndex, int toIndex,
++            java.util.function.IntBinaryOperator op) {
++        for (int i = fromIndex + 1; i < toIndex; i++) {
++            array[i] = op.applyAsInt(array[i - 1], array[i]);
++        }
++    }
++
++    public static void parallelPrefix(long[] array, java.util.function.LongBinaryOperator op) {
++        parallelPrefix(array, 0, array.length, op);
++    }
++
++    public static void parallelPrefix(long[] array, int fromIndex, int toIndex,
++            java.util.function.LongBinaryOperator op) {
++        for (int i = fromIndex + 1; i < toIndex; i++) {
++            array[i] = op.applyAsLong(array[i - 1], array[i]);
++        }
++    }
++
++    public static void parallelPrefix(double[] array, java.util.function.DoubleBinaryOperator op) {
++        parallelPrefix(array, 0, array.length, op);
++    }
++
++    public static void parallelPrefix(double[] array, int fromIndex, int toIndex,
++            java.util.function.DoubleBinaryOperator op) {
++        for (int i = fromIndex + 1; i < toIndex; i++) {
++            array[i] = op.applyAsDouble(array[i - 1], array[i]);
++        }
++    }
+ }
+--- a/webcoder-rt/org/teavm/classlib/java/util/TCollection.java
++++ b/webcoder-rt/org/teavm/classlib/java/util/TCollection.java
+@@ -77,4 +77,8 @@
+
+         return removed;
+     }
++
++    default TStream<E> parallelStream() {
++        return stream();
++    }
+ }
+--- a/webcoder-rt/org/teavm/classlib/java/util/stream/TStream.java
++++ b/webcoder-rt/org/teavm/classlib/java/util/stream/TStream.java
+@@ -199,4 +199,8 @@
+     default List<T> toList() {
+         return (List<T>) new TTemplateCollections.ImmutableArrayList<>(toArray());
+     }
++
++    static <T> TStream<T> ofNullable(T t) {
++        return t == null ? empty() : of(t);
++    }
+ }

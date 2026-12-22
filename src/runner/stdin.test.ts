@@ -66,3 +66,41 @@ test('쓰기 경계에 걸친 한글 글자를 깨뜨리지 않는다', () => {
     assert.equal(stdout, text);
     assert.ok(!stdout.includes('�'));
 });
+
+test('pread는 위치를 옮기지 않고, seek은 처음보다 앞을 거절', () => {
+    const stdin = createStdin('0123456789');
+    const at = (read: (memory: ArrayBuffer) => number) => {
+        const { memory, buffers } = memoryWith([4]);
+        const n = read(memory);
+        return new TextDecoder().decode(new Uint8Array(memory, buffers[0].ptr, n));
+    };
+    assert.equal(stdin.size, 10);
+    assert.equal(
+        at((m) => stdin.read(m, 0, 1)),
+        '0123'
+    );
+    assert.equal(
+        at((m) => stdin.pread(m, 0, 1, 8)),
+        '89'
+    );
+    assert.equal(
+        at((m) => stdin.pread(m, 0, 1, 99)),
+        ''
+    );
+    assert.equal(
+        at((m) => stdin.read(m, 0, 1)),
+        '4567'
+    );
+    assert.equal(stdin.seek(-3, 2), 7);
+    assert.equal(stdin.seek(0, 1), 7);
+    assert.equal(stdin.seek(-8, 1), null);
+    assert.equal(
+        at((m) => stdin.read(m, 0, 1)),
+        '789'
+    );
+    assert.equal(stdin.seek(20, 0), 20);
+    assert.equal(
+        at((m) => stdin.read(m, 0, 1)),
+        ''
+    );
+});

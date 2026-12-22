@@ -692,8 +692,11 @@
         const rest = all.subarray(start);
         return asText ? decoder.decode(rest) : rest;
     };
+    // 작업 폴더가 '/'이므로 'dev/stdin', './dev/stdin'도 /dev/stdin입니다.
+    const resolvePath = (path) => (typeof path === 'string' && /^(\.?\/)?dev\/std(in|out|err)$/.test(path) ? path.replace(/^\.?\/?/, '/') : path);
     const fs = {
         readFileSync(path, options) {
+            path = resolvePath(path);
             if (STDIN_PATHS.indexOf(path) === -1) {
                 const err = new Error("ENOENT: no such file or directory, open '" + path + "'");
                 err.code = 'ENOENT';
@@ -721,16 +724,24 @@
             return text.length;
         },
         writeFileSync(path, data) {
+            path = resolvePath(path);
             if (path === '/dev/stdout' || path === 1) write(1, String(data));
             else if (path === '/dev/stderr' || path === 2) write(2, String(data));
         },
         existsSync(path) {
-            return STDIN_PATHS.indexOf(path) !== -1;
+            return STDIN_PATHS.indexOf(resolvePath(path)) !== -1;
         },
         openSync(path) {
-            return STDIN_PATHS.indexOf(path) !== -1 ? 0 : 3;
+            path = resolvePath(path);
+            return STDIN_PATHS.indexOf(path) !== -1 ? 0 : path === '/dev/stdout' ? 1 : path === '/dev/stderr' ? 2 : 3;
         },
         closeSync() {},
+        createReadStream(path, options) {
+            fs.readFileSync(path);
+            const encoding = typeof options === 'string' ? options : options && options.encoding;
+            return encoding ? stdin.setEncoding(encoding) : stdin;
+        },
+        createWriteStream: (path) => (resolvePath(path) === '/dev/stderr' ? process.stderr : process.stdout),
         fstatSync: () => ({ size: stdinBuffer().length, isFile: () => true }),
     };
 
@@ -920,6 +931,592 @@
         TextDecoder,
     };
     const timers = { setTimeout: (...a) => g.setTimeout(...a), clearTimeout: (...a) => g.clearTimeout(...a), setImmediate: (...a) => g.setImmediate(...a), setInterval: (...a) => g.setInterval(...a), clearInterval: (...a) => g.clearInterval(...a) };
+    // ── stream ──────────────────────────────────────────────────────
+    const later = (fn) => Promise.resolve().then(fn);
+    const toChunk = (chunk, encoding) => (typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk);
+    /** 데이터를 dest로 흘려보냅니다. 표준 출력은 Node처럼 닫지 않습니다. */
+    const pipeTo = (source, dest, options) => {
+        source.on('data', (chunk) => dest.write(chunk));
+        if (!(options && options.end === false) && dest !== process.stdout && dest !== process.stderr) source.on('end', () => dest.end());
+        if (dest.emit) dest.emit('pipe', source);
+        return dest;
+    };
+    const hide = (target, values) => {
+        for (const key of Object.keys(values)) Object.defineProperty(target, key, { value: values[key], writable: true, enumerable: false, configurable: true });
+    };
+    const iterate = (stream) => {
+        const queue = [];
+        let done = false;
+        let failure = null;
+        let wake = null;
+        const notify = () => {
+            if (wake) wake();
+            wake = null;
+        };
+        stream.on('data', (chunk) => {
+            queue.push(chunk);
+            notify();
+        });
+        stream.on('end', () => {
+            done = true;
+            notify();
+        });
+        stream.on('error', (error) => {
+            failure = error;
+            done = true;
+            notify();
+        });
+        return {
+            [Symbol.asyncIterator]() {
+                return this;
+            },
+            async next() {
+                while (!queue.length && !done) await new Promise((resolve) => (wake = resolve));
+                if (queue.length) return { value: queue.shift(), done: false };
+                if (failure) throw failure;
+                return { value: undefined, done: true };
+            },
+            async return() {
+                done = true;
+                return { value: undefined, done: true };
+            },
+        };
+    };
+    class Stream extends EventEmitter {
+        pipe(dest, options) {
+            return pipeTo(this, dest, options);
+        }
+    }
+    const initReadable = (stream, options) => {
+        hide(stream, { _in: { queue: [], ended: false, endSent: false, flowing: false, reading: false, scheduled: false, decoder: null, objectMode: !!(options.objectMode || options.readableObjectMode) } });
+        if (options.read) stream._read = options.read;
+        if (options.encoding) stream.setEncoding(options.encoding);
+    };
+    class Readable extends Stream {
+        constructor(options = {}) {
+            super();
+            initReadable(this, options);
+        }
+        _read() {}
+        on(event, fn) {
+            super.on(event, fn);
+            if (event === 'data') this.resume();
+            if (event === 'readable') this._schedule();
+            return this;
+        }
+        resume() {
+            this._in.flowing = true;
+            this._schedule();
+            return this;
+        }
+        pause() {
+            this._in.flowing = false;
+            return this;
+        }
+        setEncoding(encoding) {
+            this._in.decoder = new StringDecoder(encoding);
+            return this;
+        }
+        push(chunk, encoding) {
+            const s = this._in;
+            s.reading = false;
+            if (chunk === null) s.ended = true;
+            else {
+                let value = s.objectMode ? chunk : toChunk(chunk, encoding);
+                if (s.decoder && !s.objectMode) value = s.decoder.write(value);
+                if (s.objectMode || value.length) s.queue.push(value);
+            }
+            this._schedule();
+            return true;
+        }
+        read() {
+            const s = this._in;
+            if (!s.queue.length) {
+                this._pull();
+                if (!s.queue.length) {
+                    this._schedule();
+                    return null;
+                }
+            }
+            if (s.objectMode) return s.queue.shift();
+            const all = s.queue.splice(0);
+            return typeof all[0] === 'string' ? all.join('') : Buffer.concat(all);
+        }
+        _pull() {
+            const s = this._in;
+            if (s.ended || s.reading) return;
+            s.reading = true;
+            this._read(16384);
+        }
+        _schedule() {
+            const s = this._in;
+            if (s.scheduled) return;
+            s.scheduled = true;
+            later(() => {
+                s.scheduled = false;
+                this._pump();
+            });
+        }
+        _pump() {
+            const s = this._in;
+            const byEvent = this.listenerCount('readable') > 0;
+            if (!s.flowing && !byEvent) return;
+            for (;;) {
+                if (!s.queue.length) this._pull();
+                if (!s.queue.length) break;
+                if (byEvent) {
+                    const before = s.queue.length;
+                    this.emit('readable');
+                    if (s.queue.length >= before) return;
+                } else {
+                    this.emit('data', s.queue.shift());
+                    if (!s.flowing) return;
+                }
+            }
+            if (s.ended && !s.queue.length && !s.endSent) {
+                s.endSent = true;
+                this.emit('end');
+                this.emit('close');
+            }
+        }
+        destroy(error) {
+            this._in.ended = this._in.endSent = true;
+            this._in.queue = [];
+            later(() => {
+                if (error) this.emit('error', error);
+                this.emit('close');
+            });
+            return this;
+        }
+        [Symbol.asyncIterator]() {
+            return iterate(this);
+        }
+        static from(source, options) {
+            const list = typeof source === 'string' || source instanceof Uint8Array ? [source] : source;
+            const iterator = list[Symbol.asyncIterator] ? list[Symbol.asyncIterator]() : list[Symbol.iterator]();
+            return new Readable({
+                objectMode: true,
+                ...options,
+                read() {
+                    Promise.resolve(iterator.next()).then(
+                        async (r) => this.push(r.done ? null : await r.value),
+                        (error) => this.destroy(error)
+                    );
+                },
+            });
+        }
+    }
+    const initWritable = (stream, options) => {
+        hide(stream, { _out: { queue: [], busy: false, ending: false, finished: false, objectMode: !!(options.objectMode || options.writableObjectMode), decode: options.decodeStrings !== false } });
+        for (const name of ['write', 'writev', 'final']) if (options[name]) stream['_' + name] = options[name];
+    };
+    const writable = {
+        _write(chunk, encoding, callback) {
+            callback();
+        },
+        _final(callback) {
+            callback();
+        },
+        write(chunk, encoding, callback) {
+            if (typeof encoding === 'function') [encoding, callback] = [undefined, encoding];
+            const s = this._out;
+            if (s.ending) {
+                const error = new Error('write after end');
+                error.code = 'ERR_STREAM_WRITE_AFTER_END';
+                later(() => this.emit('error', error));
+                return false;
+            }
+            const text = typeof chunk === 'string';
+            s.queue.push([s.objectMode || !s.decode ? chunk : toChunk(chunk, encoding), text && !s.decode ? encoding || 'utf8' : 'buffer', callback]);
+            this._next();
+            return true;
+        },
+        end(chunk, encoding, callback) {
+            if (typeof chunk === 'function') [chunk, callback] = [undefined, chunk];
+            if (typeof encoding === 'function') [encoding, callback] = [undefined, encoding];
+            if (chunk !== undefined && chunk !== null) this.write(chunk, encoding);
+            if (callback) this.once('finish', callback);
+            this._out.ending = true;
+            this._next();
+            return this;
+        },
+        _next() {
+            const s = this._out;
+            if (s.busy) return;
+            const item = s.queue.shift();
+            if (!item && (!s.ending || s.finished)) return;
+            s.busy = true;
+            const done = (error) =>
+                later(() => {
+                    s.busy = false;
+                    if (error) return void this.emit('error', error);
+                    if (item) {
+                        if (item[2]) item[2]();
+                        if (!s.queue.length) this.emit('drain');
+                    } else {
+                        s.finished = true;
+                        this.emit('finish');
+                        if (!this._in) this.emit('close');
+                    }
+                    this._next();
+                });
+            if (item) this._write(item[0], item[1], done);
+            else this._final(done);
+        },
+        cork() {},
+        uncork() {},
+    };
+    class Writable extends Stream {
+        constructor(options = {}) {
+            super();
+            initWritable(this, options);
+        }
+        destroy(error) {
+            this._out.ending = this._out.finished = true;
+            later(() => {
+                if (error) this.emit('error', error);
+                this.emit('close');
+            });
+            return this;
+        }
+    }
+    hide(Writable.prototype, writable);
+    class Duplex extends Readable {
+        constructor(options = {}) {
+            super(options);
+            initWritable(this, options);
+        }
+    }
+    hide(Duplex.prototype, writable);
+    class Transform extends Duplex {
+        constructor(options = {}) {
+            super(options);
+            if (options.transform) this._transform = options.transform;
+            if (options.flush) this._flush = options.flush;
+        }
+        _transform(chunk, encoding, callback) {
+            callback(null, chunk);
+        }
+        _flush(callback) {
+            callback();
+        }
+        _write(chunk, encoding, callback) {
+            this._transform(chunk, encoding, (error, data) => {
+                if (data !== undefined && data !== null) this.push(data);
+                callback(error);
+            });
+        }
+        _final(callback) {
+            this._flush((error, data) => {
+                if (data !== undefined && data !== null) this.push(data);
+                if (!error) this.push(null);
+                callback(error);
+            });
+        }
+    }
+    class PassThrough extends Transform {}
+    const finished = (stream, options, callback) => {
+        const cb = typeof options === 'function' ? options : callback;
+        let called = false;
+        const once = (error) => {
+            if (!called) cb(error);
+            called = true;
+        };
+        stream.on('error', once);
+        stream.on(stream._out ? 'finish' : 'end', () => once());
+    };
+    const pipeline = (...streams) => {
+        const callback = typeof streams[streams.length - 1] === 'function' ? streams.pop() : () => {};
+        const list = streams.map((s, i) => (i === 0 && !s.pipe ? Readable.from(s) : s));
+        let called = false;
+        const once = (error) => {
+            if (!called) callback(error);
+            called = true;
+        };
+        for (const s of list) if (s.on) s.on('error', once);
+        const last = list[list.length - 1];
+        if (last === process.stdout || last === process.stderr) list[list.length - 2].on('end', () => once());
+        else last.on('finish', () => once());
+        list.reduce((a, b) => a.pipe(b));
+        return last;
+    };
+    const streamPromises = {
+        pipeline: (...streams) => new Promise((resolve, reject) => pipeline(...streams, (error) => (error ? reject(error) : resolve()))),
+        finished: (stream) => new Promise((resolve, reject) => finished(stream, (error) => (error ? reject(error) : resolve()))),
+    };
+    Object.assign(Stream, { Stream, Readable, Writable, Duplex, Transform, PassThrough, pipeline, finished, promises: streamPromises });
+    stdin.pipe = (dest, options) => pipeTo(stdin, dest, options);
+    Object.defineProperty(stdin, Symbol.asyncIterator, { value: () => iterate(stdin), enumerable: false, configurable: true });
+
+    // ── string_decoder ──────────────────────────────────────────────
+    class StringDecoder {
+        constructor(encoding = 'utf8') {
+            this.encoding = String(encoding).toLowerCase().replace('utf-8', 'utf8');
+            hide(this, { _decoder: this.encoding === 'utf8' ? new TextDecoder('utf-8', { ignoreBOM: true }) : null, _rest: Buffer.alloc(0) });
+        }
+        write(data) {
+            if (typeof data === 'string') return data;
+            if (this._decoder) return this._decoder.decode(data, { stream: true });
+            if (this.encoding !== 'base64') return Buffer.from(data).toString(this.encoding);
+            const all = Buffer.concat([this._rest, data]);
+            const size = all.length - (all.length % 3);
+            this._rest = all.subarray(size);
+            return Buffer.from(all.subarray(0, size)).toString('base64');
+        }
+        end(data) {
+            let text = data === undefined ? '' : this.write(data);
+            if (this._decoder) text += this._decoder.decode();
+            else if (this._rest.length) {
+                text += Buffer.from(this._rest).toString('base64');
+                this._rest = Buffer.alloc(0);
+            }
+            return text;
+        }
+    }
+
+    // ── crypto ──────────────────────────────────────────────────────
+    const rotl = (x, n) => (x << n) | (x >>> (32 - n));
+    /** 0x80과 비트 길이를 붙여 block 바이트의 배수로 */
+    const padMessage = (data, block, little) => {
+        const size = Math.ceil((data.length + 1 + block / 8) / block) * block;
+        const out = new Uint8Array(size);
+        out.set(data);
+        out[data.length] = 0x80;
+        const view = new DataView(out.buffer);
+        const high = Math.floor(data.length / 0x20000000);
+        view.setUint32(size - 8, little ? data.length << 3 : high, little);
+        view.setUint32(size - 4, little ? high : data.length << 3, little);
+        return view;
+    };
+    const words = (list, little) => {
+        const view = new DataView(new ArrayBuffer(list.length * 4));
+        list.forEach((w, i) => view.setUint32(i * 4, w, little));
+        return new Uint8Array(view.buffer);
+    };
+    const isPrime = (n) => {
+        for (let i = 2; i * i <= n; i++) if (n % i === 0) return false;
+        return true;
+    };
+    const firstPrimes = (count) => {
+        const out = [];
+        for (let n = 2; out.length < count; n++) if (isPrime(n)) out.push(n);
+        return out;
+    };
+    /** 소수의 제곱근·세제곱근에서 소수부 앞 64비트 (SHA-2의 상수) */
+    const rootBits = (n, power) => {
+        const target = BigInt(n) << BigInt(64 * power);
+        let lo = 0n;
+        let hi = 1n << 70n;
+        while (lo < hi) {
+            const mid = (lo + hi + 1n) >> 1n;
+            if (mid ** BigInt(power) <= target) lo = mid;
+            else hi = mid - 1n;
+        }
+        return BigInt.asUintN(64, lo);
+    };
+    const MD5_SHIFT = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+    const MASK64 = 0xffffffffffffffffn;
+    let sha2 = null;
+    const sha2Constants = () => {
+        if (!sha2) {
+            const primes = firstPrimes(80);
+            const k = primes.map((p) => rootBits(p, 3));
+            const init = primes.slice(0, 16).map((p) => rootBits(p, 2));
+            const high = (x) => Number(x >> 32n);
+            sha2 = {
+                k64: k,
+                k32: k.slice(0, 64).map(high),
+                sha256: init.slice(0, 8).map(high),
+                sha224: init.slice(8).map((x) => Number(x & 0xffffffffn)),
+                sha512: init.slice(0, 8),
+                sha384: init.slice(8),
+            };
+        }
+        return sha2;
+    };
+    const sha256 = (init, size) => (data) => {
+        const { k32 } = sha2Constants();
+        const h = sha2Constants()[init].slice();
+        const view = padMessage(data, 64, false);
+        const w = new Int32Array(64);
+        for (let at = 0; at < view.byteLength; at += 64) {
+            for (let i = 0; i < 16; i++) w[i] = view.getInt32(at + i * 4);
+            for (let i = 16; i < 64; i++) {
+                const a = w[i - 15];
+                const b = w[i - 2];
+                w[i] = w[i - 16] + w[i - 7] + (rotl(a, 25) ^ rotl(a, 14) ^ (a >>> 3)) + (rotl(b, 15) ^ rotl(b, 13) ^ (b >>> 10));
+            }
+            const v = h.slice();
+            for (let i = 0; i < 64; i++) {
+                const [a, b, c, , e, f, g2] = v;
+                const t1 = (v[7] + (rotl(e, 26) ^ rotl(e, 21) ^ rotl(e, 7)) + ((e & f) ^ (~e & g2)) + k32[i] + w[i]) | 0;
+                const t2 = ((rotl(a, 30) ^ rotl(a, 19) ^ rotl(a, 10)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+                v.pop();
+                v.unshift((t1 + t2) | 0);
+                v[4] = (v[4] + t1) | 0;
+            }
+            for (let i = 0; i < 8; i++) h[i] = (h[i] + v[i]) | 0;
+        }
+        return words(h, false).slice(0, size);
+    };
+    const sha512 = (init, size) => (data) => {
+        const { k64 } = sha2Constants();
+        const h = sha2Constants()[init].slice();
+        const view = padMessage(data, 128, false);
+        const rotr = (x, n) => ((x >> BigInt(n)) | (x << BigInt(64 - n))) & MASK64;
+        for (let at = 0; at < view.byteLength; at += 128) {
+            const w = [];
+            for (let i = 0; i < 16; i++) w.push((BigInt(view.getUint32(at + i * 8)) << 32n) | BigInt(view.getUint32(at + i * 8 + 4)));
+            for (let i = 16; i < 80; i++) {
+                const a = w[i - 15];
+                const b = w[i - 2];
+                w.push((w[i - 16] + w[i - 7] + (rotr(a, 1) ^ rotr(a, 8) ^ (a >> 7n)) + (rotr(b, 19) ^ rotr(b, 61) ^ (b >> 6n))) & MASK64);
+            }
+            const v = h.slice();
+            for (let i = 0; i < 80; i++) {
+                const [a, b, c, , e, f, g2] = v;
+                const t1 = v[7] + (rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41)) + ((e & f) ^ (~e & MASK64 & g2)) + k64[i] + w[i];
+                const t2 = (rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39)) + ((a & b) ^ (a & c) ^ (b & c));
+                v.pop();
+                v.unshift((t1 + t2) & MASK64);
+                v[4] = (v[4] + t1) & MASK64;
+            }
+            for (let i = 0; i < 8; i++) h[i] = (h[i] + v[i]) & MASK64;
+        }
+        return words(h.flatMap((x) => [Number(x >> 32n), Number(x & 0xffffffffn)]), false).slice(0, size);
+    };
+    const HASHES = {
+        md5(data) {
+            const h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
+            const view = padMessage(data, 64, true);
+            for (let at = 0; at < view.byteLength; at += 64) {
+                let [a, b, c, d] = h;
+                for (let i = 0; i < 64; i++) {
+                    const round = i >> 4;
+                    const f = round === 0 ? (b & c) | (~b & d) : round === 1 ? (d & b) | (~d & c) : round === 2 ? b ^ c ^ d : c ^ (b | ~d);
+                    const j = [i, 5 * i + 1, 3 * i + 5, 7 * i][round] & 15;
+                    const k = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296);
+                    const t = (a + f + k + view.getInt32(at + j * 4, true)) | 0;
+                    [a, d, c, b] = [d, c, b, (b + rotl(t, MD5_SHIFT[round * 4 + (i & 3)])) | 0];
+                }
+                [a, b, c, d].forEach((x, i) => (h[i] = (h[i] + x) | 0));
+            }
+            return words(h, true);
+        },
+        sha1(data) {
+            const h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+            const view = padMessage(data, 64, false);
+            const w = new Int32Array(80);
+            for (let at = 0; at < view.byteLength; at += 64) {
+                for (let i = 0; i < 80; i++) w[i] = i < 16 ? view.getInt32(at + i * 4) : rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+                let [a, b, c, d, e] = h;
+                for (let i = 0; i < 80; i++) {
+                    const f = i < 20 ? ((b & c) | (~b & d)) + 0x5a827999 : i < 40 ? (b ^ c ^ d) + 0x6ed9eba1 : i < 60 ? ((b & c) | (b & d) | (c & d)) + 0x8f1bbcdc : (b ^ c ^ d) + 0xca62c1d6;
+                    [e, d, c, b, a] = [d, c, rotl(b, 30), a, (rotl(a, 5) + f + e + w[i]) | 0];
+                }
+                [a, b, c, d, e].forEach((x, i) => (h[i] = (h[i] + x) | 0));
+            }
+            return words(h, false);
+        },
+        sha224: sha256('sha224', 28),
+        sha256: sha256('sha256', 32),
+        sha384: sha512('sha384', 48),
+        sha512: sha512('sha512', 64),
+    };
+    const digester = (finish) => {
+        const parts = [];
+        const hash = {
+            update(data, encoding) {
+                parts.push(Buffer.from(toChunk(data, encoding)));
+                return hash;
+            },
+            digest(encoding) {
+                const out = Buffer.from(finish(Buffer.concat(parts)));
+                return encoding ? out.toString(encoding) : out;
+            },
+        };
+        return hash;
+    };
+    const findHash = (name) => {
+        const key = String(name).toLowerCase().replace('-', '');
+        if (Object.hasOwn(HASHES, key)) return key;
+        throw new Error('Digest method not supported');
+    };
+    const randomBytes = (size) => {
+        const out = Buffer.alloc(size);
+        for (let i = 0; i < size; i++) out[i] = Math.floor(Math.random() * 256);
+        return out;
+    };
+    const crypto = {
+        getHashes: () => Object.keys(HASHES),
+        createHash: (name) => digester(HASHES[findHash(name)]),
+        createHmac(name, secret) {
+            const key = findHash(name);
+            const block = key === 'sha384' || key === 'sha512' ? 128 : 64;
+            const raw = toChunk(secret);
+            const pad = new Uint8Array(block);
+            pad.set(raw.length > block ? HASHES[key](raw) : raw);
+            const mix = (x, data) => HASHES[key](Buffer.concat([Buffer.from(pad.map((b) => b ^ x)), Buffer.from(data)]));
+            return digester((data) => mix(0x5c, mix(0x36, data)));
+        },
+        randomBytes,
+        randomInt(min, max) {
+            if (max === undefined) [min, max] = [0, min];
+            return min + Math.floor(Math.random() * (max - min));
+        },
+        randomUUID() {
+            const b = randomBytes(16);
+            b[6] = (b[6] & 15) | 64;
+            b[8] = (b[8] & 63) | 128;
+            return b.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+        },
+        timingSafeEqual: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
+    };
+
+    // ── console.table ───────────────────────────────────────────────
+    /** 한글 등 전각 글자는 두 칸 */
+    const textWidth = (text) => {
+        let width = 0;
+        for (const c of text) width += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|[\ud83c-\ud83e][\udc00-\udfff]/.test(c) ? 2 : 1;
+        return width;
+    };
+    const renderTable = (head, rows) => {
+        const widths = head.map((title, i) => Math.max(textWidth(title), ...rows.map((row) => textWidth(row[i] || ''))) + 2);
+        const line = (cells) => '│' + cells.map((cell, i) => ' ' + (cell || '') + ' '.repeat(widths[i] - 1 - textWidth(cell || ''))).join('│') + '│\n';
+        const rule = (left, mid, right) => left + widths.map((w) => '─'.repeat(w)).join(mid) + right + '\n';
+        return rule('┌', '┬', '┐') + line(head) + rule('├', '┼', '┤') + rows.map(line).join('') + rule('└', '┴', '┘');
+    };
+    const consoleTable = (data, only) => {
+        if (data === null || typeof data !== 'object') return write(1, format([data]) + '\n');
+        const show = (v) => inspect(v, false, v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 2 ? -1 : 0);
+        const isMap = data instanceof Map;
+        if (isMap && !only) {
+            const rows = [...data].map(([k, v], i) => [String(i), show(k), show(v)]);
+            return write(1, renderTable(['(iteration index)', 'Key', 'Values'], rows));
+        }
+        const iterable = isMap || data instanceof Set;
+        const source = isMap ? [...data.values()] : iterable ? [...data] : data;
+        const columns = only ? only.map(String) : [];
+        let hasValues = false;
+        const rows = Object.keys(source).map((index) => {
+            const row = source[index];
+            const cells = {};
+            let value;
+            if (row === null || (typeof row !== 'object' && typeof row !== 'function')) {
+                hasValues = true;
+                value = show(row);
+            } else
+                for (const key of only ? columns : Object.keys(row)) {
+                    if (!Object.hasOwn(row, key)) continue;
+                    if (columns.indexOf(key) === -1) columns.push(key);
+                    cells[key] = show(row[key]);
+                }
+            return { index, cells, value };
+        });
+        const head = [iterable ? '(iteration index)' : '(index)', ...columns, ...(hasValues ? ['Values'] : [])];
+        write(1, renderTable(head, rows.map((r) => [r.index, ...columns.map((c) => r.cells[c]), ...(hasValues ? [r.value] : [])])));
+    };
+
     const modules = {
         fs,
         readline,
@@ -934,12 +1531,17 @@
         buffer: { Buffer },
         perf_hooks: { performance },
         timers,
+        'timers/promises': { setTimeout: (ms, value) => new Promise((resolve) => g.setTimeout(() => resolve(value), ms)), setImmediate: (value) => new Promise((resolve) => g.setImmediate(() => resolve(value))) },
+        stream: Stream,
+        'stream/promises': streamPromises,
+        string_decoder: { StringDecoder },
+        crypto,
     };
 
     g.require = (name) => {
         const key = String(name).replace(/^node:/, '');
         if (key in modules) return modules[key];
-        const err = new Error("Cannot find module '" + name + "'\n(로컬 실행기는 fs, readline, util, path, assert, events, buffer, os, perf_hooks만 지원합니다.)");
+        const err = new Error("Cannot find module '" + name + "'\n(로컬 실행기는 fs, readline, util, path, assert, events, buffer, os, perf_hooks, timers, stream, string_decoder, crypto만 지원합니다.)");
         err.code = 'MODULE_NOT_FOUND';
         throw err;
     };
@@ -958,7 +1560,7 @@
         warn,
         trace: (...a) => write(2, 'Trace: ' + format(a) + '\n'),
         dir: (v) => write(1, inspect(v, false) + '\n'),
-        table: (v) => write(1, inspect(v, false) + '\n'),
+        table: consoleTable,
         time(label = 'default') {
             timerLabels[label] = performance.now();
         },
