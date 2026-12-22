@@ -1,8 +1,8 @@
 import { test } from 'node:test';
-import './steady-parse.ts';
+import { clock } from './steady-parse.ts';
 import assert from 'node:assert/strict';
 import { EditorState, type Transaction } from '@codemirror/state';
-import { indentUnit } from '@codemirror/language';
+import { indentUnit, syntaxTreeAvailable } from '@codemirror/language';
 import { cpp } from '@codemirror/lang-cpp';
 import { java } from '@codemirror/lang-java';
 import { python } from '@codemirror/lang-python';
@@ -32,6 +32,53 @@ test('기본 동작은 그대로: 중괄호 사이, if 다음', () => {
         'int main() {\n    if (x)\n        foo();\n    |\n}'
     );
     assert.equal(enter('python', 'def f():|'), 'def f():\n    |');
+});
+
+test('Python: 블록을 여는 콜론 뒤에는 현재 줄보다 한 단계 더 들여쓴다', () => {
+    for (const header of [
+        'if n:',
+        'for i in range(n):',
+        'def f(x):',
+        'if :',
+        'for i in :',
+        'def f:',
+    ]) {
+        assert.equal(enter('python', header + '|'), header + '\n    |');
+        const nested = 'def solve():\n    ' + header + '  # TODO';
+        assert.equal(enter('python', nested + '|'), nested + '\n        |');
+    }
+    const src = 'def solve():\n    for i in a:\n        if a[i] == "#":';
+    assert.equal(enter('python', src + '|'), src + '\n            |');
+    assert.equal(enter('python', 'if ok:|  print(1)'), 'if ok:\n    |print(1)');
+});
+
+test('Python: 문자열과 주석의 콜론은 블록을 열지 않고 여러 줄 조건은 머리에 맞춘다', () => {
+    for (const src of ['# if x:', 'if ok: print(x)  # note:', '"""\nif x:']) {
+        assert.equal(enter('python', src + '|'), src + '\n|');
+    }
+    assert.equal(enter('python', 'if (a and\n    b):|'), 'if (a and\n    b):\n    |');
+});
+
+test('Python: 긴 코드 끝까지 문법 분석이 도달하지 않아도 블록과 주석을 구분한다', () => {
+    for (const [tail, spaces] of [
+        ['def f():\n    for i in a:\n        if i:  # test', 12],
+        ['if ok: print(x)  # note:', 0],
+        ['"""\nif x:', 0],
+    ] as const) {
+        const doc = 'x = 1\n'.repeat(2000) + tail;
+        let now = 0;
+        clock.mock.mockImplementation(() => (now += 1000));
+        let state = EditorState.create({
+            doc,
+            selection: { anchor: doc.length },
+            extensions: [python(), indentUnit.of('    ')],
+        });
+        clock.mock.mockImplementation(() => now);
+        assert.equal(syntaxTreeAvailable(state, doc.length), false);
+        smartEnter({ state, dispatch: (tr) => (state = tr.state) });
+        assert.equal(state.doc.line(state.doc.lines).text, ' '.repeat(spaces));
+        assert.equal(state.selection.main.head, state.doc.length);
+    }
 });
 
 test('Python: return·break·continue·pass·raise 다음은 한 단계 내어쓰기', () => {

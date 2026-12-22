@@ -36,4 +36,7 @@ test('들여쓰기 안내선: 열 수와 빈 줄 이어 그리기', () => {
     assert.equal(guideColumns(doc, 3, 4), 8);
     assert.equal(guideColumns(doc, 4, 4), 8); // 블록 안의 빈 줄은 이어 그림
     assert.equal(guideColumns(doc, 7, 4), 0); // 블록 밖 빈 줄 (위 4, 아래 0 → 0)
+    const python = Text.of(['def solve():', '    if x:', '        ']);
+    assert.equal(guideColumns(python, 3, 4), 8);
+    assert.equal(guideColumns(Text.of(['if x:', '\t']), 2, 4), 4);
 });

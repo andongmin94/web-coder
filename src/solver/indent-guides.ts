@@ -1,7 +1,7 @@
 // 들여쓰기 안내선 (VS Code처럼 들여쓰기 단계마다 옅은 세로선)
 // 각 줄에 들여쓰기 너비를 CSS 변수로 달고, 그림은 solver.css의 .cm-indent-guides::before가 그립니다.
-// 빈 줄은 위아래 줄 중 얕은 쪽만큼 이어 그려서 블록 안에서 선이 끊기지 않게 합니다.
-import { RangeSetBuilder, type Text } from '@codemirror/state';
+// 완전히 빈 줄은 위아래 줄 중 얕은 쪽만큼 이어 그려서 블록 안에서 선이 끊기지 않게 합니다.
+import { countColumn, RangeSetBuilder, type Text } from '@codemirror/state';
 import { getIndentUnit } from '@codemirror/language';
 import {
     Decoration,
@@ -22,10 +22,10 @@ export const indentColumns = (text: string, tabSize: number): number | null => {
     return null;
 };
 
-/** 빈 줄은 위아래로 가장 가까운 내용 있는 줄 중 얕은 쪽 (멀리 찾지는 않음) */
+/** 공백이 있는 줄은 Enter 직후에도 실제 들여쓰기를 표시하고, 완전히 빈 줄만 위아래를 봅니다. */
 export const guideColumns = (doc: Text, lineNumber: number, tabSize: number): number => {
-    const own = indentColumns(doc.line(lineNumber).text, tabSize);
-    if (own !== null) return own;
+    const text = doc.line(lineNumber).text;
+    if (text.length) return indentColumns(text, tabSize) ?? countColumn(text, tabSize);
     const LIMIT = 200;
     let above = 0;
     for (let n = lineNumber - 1; n >= 1 && n >= lineNumber - LIMIT; n--) {

@@ -1,6 +1,6 @@
 // Enter 키: CodeMirror 기본(insertNewlineAndIndent)에 VS Code처럼 몇 가지를 더합니다.
 // - `/**` 다음: ` * `와 닫는 ` */`를 넣고, 블록 주석 안의 `*` 줄에서는 ` * `를 이어 씁니다.
-// - Python: return·break·continue·pass·raise 다음 줄은 한 단계 내어쓰기
+// - Python: 블록을 여는 줄은 한 단계 들여쓰고, return·break·continue·pass·raise 다음은 한 단계 내어쓰기
 // - 주석만 있는 줄 다음은 그 줄의 들여쓰기를 따릅니다. (문법상 바깥이라 0칸이 되던 것)
 // - 괄호 안에서 줄을 바꾸면 괄호 위치에 맞춰 정렬하지 않고 한 단계 들여씁니다. (`{1, 2,` → 15칸이 아니라 8칸)
 import {
@@ -11,6 +11,7 @@ import {
 } from '@codemirror/state';
 import { getIndentUnit, language, syntaxTree } from '@codemirror/language';
 import { insertNewlineAndIndent } from '@codemirror/commands';
+import { opensPythonBlock } from './indentation.ts';
 
 const leadingSpaces = (text: string) => /^[ \t]*/.exec(text)![0];
 
@@ -61,13 +62,14 @@ const adjustedIndent = (state: EditorState, pos: number, computed: number) => {
     const unit = getIndentUnit(state);
     const lineIndent = columns(leadingSpaces(line.text), state.tabSize);
 
-    if (state.facet(language)?.name === 'python' && PY_DEDENT.test(before))
-        return Math.max(0, lineIndent - unit);
-
-    // Python 줄 잇기(`\`): 첫 잇는 줄만 한 단계 들여쓰고, 그 뒤로는 같은 들여쓰기
-    if (state.facet(language)?.name === 'python' && /\\\s*$/.test(before)) {
-        const prev = line.number > 1 ? state.doc.line(line.number - 1).text : '';
-        return /\\\s*$/.test(prev) ? lineIndent : lineIndent + unit;
+    if (state.facet(language)?.name === 'python') {
+        if (opensPythonBlock(state, line.from, before)) return lineIndent + unit;
+        if (PY_DEDENT.test(before)) return Math.max(0, lineIndent - unit);
+        // 줄 잇기(`\`): 첫 잇는 줄만 한 단계 들여쓰고, 그 뒤로는 같은 들여쓰기
+        if (/\\\s*$/.test(before)) {
+            const prev = line.number > 1 ? state.doc.line(line.number - 1).text : '';
+            return /\\\s*$/.test(prev) ? lineIndent : lineIndent + unit;
+        }
     }
 
     // 주석만 있는 줄 다음 (줄 끝에서 Enter)
