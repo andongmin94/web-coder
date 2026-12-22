@@ -172,6 +172,10 @@ export class CodeEditor {
         return this.view.state.doc.toString();
     }
 
+    get cursor() {
+        return this.view.state.selection.main.head;
+    }
+
     /** 문서를 교체합니다 (변경 이벤트 없이, 되돌리기 기록도 초기화). */
     /** cursor를 주면 그 위치에 커서를 둡니다. (템플릿을 올릴 때 코드를 쓸 줄) */
     load(code: string, runtime: RuntimeInfo, intel: LanguageIntel | null, cursor?: number) {

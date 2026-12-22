@@ -100,10 +100,12 @@ export const createCodeStore = (deps: {
             deps.afterCodeSaved();
         }, SAVE_DELAY_MS);
     };
-    const codeLoaded = () => {
-        cleanCode = editor.value;
+    /** saved: 이 언어에 저장된 코드(또는 템플릿)인지. 다른 언어에서 가져온 코드면 false이고, 바로 저장합니다. */
+    const codeLoaded = (saved = true) => {
+        cleanCode = saved ? editor.value : undefined;
         pending = null;
         conflictShown = false;
+        if (!saved) saveCodeNow();
     };
 
     // ── 다른 탭에서 같은 문제를 고쳤을 때 ──

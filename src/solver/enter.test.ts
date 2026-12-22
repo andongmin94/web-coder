@@ -119,3 +119,15 @@ test('/** 다음에는 * 줄과 닫는 */를 넣고, * 줄에서는 이어 씁�
     // Python에는 해당 없음
     assert.equal(enter('python', 'x = 1 /**|'), 'x = 1 /**\n|');
 });
+
+test('Python: 괄호나 \\로 이어지는 return·raise 다음은 내어쓰지 않는다', () => {
+    const f = 'def f():\n    ';
+    for (const line of ['return max(', 'return [', 'raise ValueError(a,', 'return x + \\'])
+        assert.equal(enter('python', f + line + '|'), f + line + '\n        |');
+    // 문자열·주석 안의 괄호는 세지 않습니다.
+    for (const line of ['return "("', 'return x  # (', 'return (x)'])
+        assert.equal(enter('python', f + line + '|'), f + line + '\n|');
+    // docstring 안의 글
+    const doc = f + '"""\n    return value';
+    assert.equal(enter('python', doc + '|\n    """'), doc + '\n    |\n    """');
+});

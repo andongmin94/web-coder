@@ -11,15 +11,14 @@ import {
 } from '@codemirror/state';
 import { getIndentUnit, language, syntaxTree } from '@codemirror/language';
 import { insertNewlineAndIndent } from '@codemirror/commands';
-import { opensPythonBlock } from './indentation.ts';
+import { opensPythonBlock, startsInString } from './indentation.ts';
+import { endsPythonBlock } from './python-lines.ts';
 
 const leadingSpaces = (text: string) => /^[ \t]*/.exec(text)![0];
 
 /** 들여쓰기 문자열의 칸 수 */
 const columns = (ws: string, tabSize: number) =>
     [...ws].reduce((n, c) => (c === '\t' ? n + tabSize - (n % tabSize) : n + 1), 0);
-
-const PY_DEDENT = /^\s*(return|break|continue|pass|raise)\b/;
 
 /** 커서가 블록 주석(`/* … *\/`) 안에 있는지 */
 const inBlockComment = (state: EditorState, pos: number) => {
@@ -64,7 +63,9 @@ const adjustedIndent = (state: EditorState, pos: number, computed: number) => {
 
     if (state.facet(language)?.name === 'python') {
         if (opensPythonBlock(state, line.from, before)) return lineIndent + unit;
-        if (PY_DEDENT.test(before)) return Math.max(0, lineIndent - unit);
+        // docstring 안에서 return 등으로 시작하는 글은 문장이 아닙니다.
+        if (endsPythonBlock(before))
+            return startsInString(state, line.from) ? lineIndent : Math.max(0, lineIndent - unit);
         // 줄 잇기(`\`): 첫 잇는 줄만 한 단계 들여쓰고, 그 뒤로는 같은 들여쓰기
         if (/\\\s*$/.test(before)) {
             const prev = line.number > 1 ? state.doc.line(line.number - 1).text : '';

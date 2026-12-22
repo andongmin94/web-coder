@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseInitialLanguage, submitWarning, verdictSummary } from './decisions.ts';
+import {
+    chooseInitialLanguage,
+    codeAfterSwitch,
+    submitWarning,
+    verdictSummary,
+} from './decisions.ts';
 import type { ResolvedLanguage } from '../shared/languages.ts';
 import { memoryUsage, type Verdict } from './tests-view.ts';
 
@@ -108,4 +113,19 @@ test('모든 테스트에 통과 판정이 있을 때만 모두 통과로 표시
         '1개 통과 · 1개 중단 · 1개 출력만 확인'
     );
     assert.equal(verdictSummary(['fail'], 3).className, 'status-fail');
+});
+
+test('언어 바꾸기: 같은 계열이면 쓰던 코드를 가져오고, 저장해 둔 코드는 덮어쓰지 않는다', () => {
+    const template = 'int main() {}';
+    const pick = (saved: string | undefined, current: string | undefined) =>
+        codeAfterSwitch({ saved, current, template });
+    assert.deepEqual(pick(undefined, 'a'), { code: 'a', from: 'current' });
+    assert.deepEqual(pick('b', 'a'), { code: 'b', from: 'saved' });
+    assert.deepEqual(pick(' \n', 'a'), { code: 'a', from: 'current' });
+    // 다른 계열이거나 아직 아무것도 쓰지 않았으면 템플릿
+    assert.deepEqual(pick(undefined, undefined), { code: template, from: 'template' });
+    assert.deepEqual(pick(undefined, template), { code: template, from: 'template' });
+    assert.deepEqual(pick(undefined, ''), { code: template, from: 'template' });
+    // 다른 계열에서 온 경우 일부러 비워 둔 코드는 그대로
+    assert.deepEqual(pick('', undefined), { code: '', from: 'saved' });
 });

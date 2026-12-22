@@ -11,6 +11,7 @@ import {
 } from '@codemirror/state';
 import { getIndentUnit, language, syntaxTree } from '@codemirror/language';
 import { indentationAt } from './indentation.ts';
+import { endsPythonBlock, pythonStatements, withoutComment } from './python-lines.ts';
 
 const leading = (text: string) => /^[ \t]*/.exec(text)![0];
 const columns = (ws: string, tabSize: number) =>
@@ -51,6 +52,39 @@ const firstContentLine = (doc: Text, from: number, to: number) => {
     return null;
 };
 
+/**
+ * Python에 여러 줄을 붙여넣을 때 둘째 줄부터 옮길 칸 수. target은 첫 줄이 놓이는 칸입니다.
+ * Python은 들여쓰기가 곧 문법이라, 줄마다 맞는 자리를 새로 구하지 않고 복사한 곳에서 첫 줄이 있던 칸을 찾아
+ * 전체를 똑같이 옮깁니다. 줄 중간부터 복사하면 첫 줄의 들여쓰기가 빠지므로 나머지 줄로 짐작합니다.
+ */
+const pythonPasteDelta = (text: string, target: number, unit: number, tabSize: number) => {
+    const indentOf = (line: string) => columns(leading(line), tabSize);
+    const [first = '', ...rest] = pythonStatements(text);
+    const own = indentOf(first);
+    if (own > 0) return target - own;
+    if (!rest.length) {
+        // 문장 하나가 괄호로 이어진 경우: 닫는 괄호가 첫 줄과 같은 칸이거나, 한 단계 들여쓴 것으로 봅니다.
+        const lines = text
+            .split('\n')
+            .slice(1)
+            .filter((l) => l.trim());
+        if (target === 0 || !lines.length) return 0;
+        const least = lines.map(indentOf).reduce((a, b) => Math.min(a, b));
+        const closes = /^\s*[)\]}]/.test(lines.at(-1)!);
+        return target - (closes ? least : Math.max(0, least - unit));
+    }
+    const indents = rest.map(indentOf);
+    const second = indents[0];
+    if (second === 0) return target;
+    if (first.trimEnd().endsWith(':')) {
+        const least = indents.reduce((a, b) => Math.min(a, b));
+        if (least === 0) return target;
+        return target - Math.max(second - unit, least < second ? least : 0);
+    }
+    // 첫 줄만 들여쓰기가 빠졌습니다. 둘째 줄이 더 얕으면 바깥 블록으로 나온 것일 수 있어 그대로 둡니다.
+    return Math.min(0, target - second);
+};
+
 const adjustPaste = (tr: Transaction): TransactionSpec | null => {
     const { startState } = tr;
     if (startState.selection.ranges.length !== 1) return null;
@@ -81,7 +115,11 @@ const adjustPaste = (tr: Transaction): TransactionSpec | null => {
         }
     }
     // 나머지 줄: 둘째 내용 줄을 기준으로 (첫 줄이 맞춰졌다고 보고 계산)
-    if (lastLine.number > firstLine.number) {
+    if (lastLine.number > firstLine.number && startState.facet(language)?.name === 'python') {
+        const target = columns(leading(firstLine.text), tabSize) + firstShift;
+        const delta = pythonPasteDelta(ins.text, target, getIndentUnit(state), tabSize);
+        changes.push(...shiftLines(doc, firstLine.number + 1, lastLine.number, delta, tabSize));
+    } else if (lastLine.number > firstLine.number) {
         const ref = firstContentLine(doc, firstLine.number + 1, lastLine.number);
         if (ref !== null) {
             // 첫 줄을 옮긴 뒤의 문서에서 기준 줄의 들여쓰기를 계산해야 정확합니다.
@@ -182,10 +220,9 @@ const pythonBlankIndent = (state: EditorState, lineNumber: number) => {
         const text = state.doc.line(n).text;
         if (!text.trim()) continue;
         const indent = columns(leading(text), state.tabSize);
-        const code = text.replace(/#.*$/, '').trimEnd();
-        if (code.endsWith(':')) return indent + getIndentUnit(state);
-        if (/^\s*(return|break|continue|pass|raise)\b/.test(code))
-            return Math.max(0, indent - getIndentUnit(state));
+        const code = withoutComment(text);
+        if (/[:([{]$/.test(code)) return indent + getIndentUnit(state);
+        if (endsPythonBlock(code)) return Math.max(0, indent - getIndentUnit(state));
         return indent;
     }
     return 0;

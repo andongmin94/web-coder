@@ -40,6 +40,28 @@ export const chooseInitialLanguage = (
     };
 };
 
+/**
+ * 언어를 바꿨을 때 올릴 코드.
+ * Python 3 → PyPy3, C++17 → C++20처럼 같은 계열로 바꾸면 쓰던 코드를 이어서 씁니다.
+ * 그 언어로 저장해 둔 코드가 있으면 덮어쓰지 않고 그것을 엽니다.
+ */
+export const codeAfterSwitch = (opts: {
+    saved: string | undefined;
+    /** 같은 계열의 언어에서 쓰던 코드 (다른 계열이면 undefined) */
+    current: string | undefined;
+    template: string;
+}): { code: string; from: 'saved' | 'current' | 'template' } => {
+    const { saved, current, template } = opts;
+    // 다 지운 채 저장된 칸은 쓰던 코드로 채웁니다.
+    if (saved !== undefined && (hasCode(saved) || current === undefined))
+        return { code: saved, from: 'saved' };
+    if (current !== undefined && hasCode(current) && current !== template)
+        return { code: current, from: 'current' };
+    return saved !== undefined
+        ? { code: saved, from: 'saved' }
+        : { code: template, from: 'template' };
+};
+
 /** 화면에 표시할 판정과 제출 경고는 같은 기준으로 셉니다. */
 const countJudged = (verdicts: Verdict[]) => {
     const passed = verdicts.filter((v) => v === 'pass').length;

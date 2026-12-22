@@ -17,7 +17,7 @@ import { RUNTIMES, resolveLanguages, type ResolvedLanguage } from '../shared/lan
 import { RunnerPool } from '../runner/pool.ts';
 import { createCodeStore } from './code-store.ts';
 import { failureMessage, watchConnection } from './connection.ts';
-import { chooseInitialLanguage } from './decisions.ts';
+import { chooseInitialLanguage, codeAfterSwitch } from './decisions.ts';
 import { h } from './dom.ts';
 import { CodeEditor } from './editor.ts';
 import { setupEditorSettings } from './editor-settings.ts';
@@ -106,12 +106,12 @@ const switchLanguage = async (lang: ResolvedLanguage, initialCode?: string) => {
     languagePicker.refresh();
 
     let saved: string | undefined;
-    let code: string;
+    let template: string;
     try {
         saved =
             initialCode ??
             (state.problemId ? await storage.getCode(state.problemId, lang.id) : undefined);
-        code = saved ?? (await templateFor(lang.runtime));
+        template = await templateFor(lang.runtime);
     } catch {
         if (seq === switchSeq) {
             els.languageSelect.value = state.current?.id ?? '';
@@ -130,15 +130,16 @@ const switchLanguage = async (lang: ResolvedLanguage, initialCode?: string) => {
     }
     // 연속으로 전환하면 마지막 요청만 에디터와 제출 언어를 바꿉니다.
     if (seq !== switchSeq) return;
+    const { code, from } = codeAfterSwitch({
+        saved,
+        current: state.current?.runtime === lang.runtime ? editor.value : undefined,
+        template,
+    });
+    const cursor =
+        from === 'template' ? templateCursor(code) : from === 'current' ? editor.cursor : undefined;
     state.current = lang;
-    const fromTemplate = saved === undefined;
-    editor.load(
-        code,
-        RUNTIMES[lang.runtime],
-        intelFor(lang),
-        fromTemplate ? templateCursor(code) : undefined
-    );
-    store.codeLoaded();
+    editor.load(code, RUNTIMES[lang.runtime], intelFor(lang), cursor);
+    store.codeLoaded(from !== 'current');
     const heap = lang.runtime === 'java' || lang.runtime === 'javascript' ? ' · 힙 측정 불가' : '';
     els.runtimeLabel.textContent = `제출 ${lang.label} · 로컬 ${RUNTIMES[lang.runtime].engine}${heap}`;
     els.runtimeLabel.title = els.runtimeLabel.textContent;

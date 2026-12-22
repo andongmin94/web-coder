@@ -24,6 +24,14 @@ export const opensPythonBlock = (state: EditorState, from: number, before: strin
     );
 };
 
+/** 줄의 시작이 앞에서 열린 여러 줄 문자열(docstring 등) 안인지 */
+export const startsInString = (state: EditorState, from: number) => {
+    const tree = ensureSyntaxTree(state, from + 1, PARSE_LIMIT_MS);
+    if (!tree) return false;
+    const node = tree.resolveInner(from, 1);
+    return /String/.test(node.name) && node.from < from;
+};
+
 /**
  * pos가 있는 줄의 문법상 맞는 들여쓰기 칸 수 (모르면 null)
  * CodeMirror는 문법 분석을 짧게(20ms) 끊어, 긴 코드를 막 열었거나 컴퓨터가 바쁘면 이 자리까지 아직 못 읽었을 수 있습니다.

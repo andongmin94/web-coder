@@ -160,3 +160,50 @@ test('완전히 빈 줄에서 글자를 치면 들여쓰기부터, Tab은 한 �
     const spaced = run(make('cpp', 'int main() {\n  |\n}'), insertTab);
     assert.equal(show(spaced), 'int main() {\n    |\n}');
 });
+
+test('Python 붙여넣기: 온전한 코드는 줄 사이 들여쓰기를 바꾸지 않는다', () => {
+    for (const code of [
+        'def f():\n  return 1\nprint(f())',
+        'arr = [\n1, 2,\n3]\nfor x in arr:\n    print(x)',
+        'dx = [0, 0, 1, -1,\n0, 0]\nprint(dx)',
+        's = """\na\n  b\n"""\nprint(s)',
+        'if a:\n# 메모 (\n  b()',
+    ]) {
+        assert.equal(show(paste(make('python', '|'), code)), code + '|');
+        // 블록 안에 붙이면 모든 줄이 똑같이 옮겨집니다.
+        assert.equal(
+            show(paste(make('python', 'def g():\n    |'), code)),
+            'def g():\n    ' + code.replaceAll('\n', '\n    ') + '|'
+        );
+    }
+});
+
+test('Python 붙여넣기: 줄 중간부터 복사해 첫 줄의 들여쓰기만 빠진 코드', () => {
+    const at = 'def f():\n    if a:\n        |';
+    assert.equal(
+        show(paste(make('python', at), 'for i in a:\n        b()')),
+        'def f():\n    if a:\n        for i in a:\n            b()|'
+    );
+    assert.equal(
+        show(paste(make('python', at), 'b()\n    return 1')),
+        'def f():\n    if a:\n        b()\n    return 1|'
+    );
+    assert.equal(
+        show(paste(make('python', '|'), 'for i in a:\n        b()\n    c()')),
+        'for i in a:\n    b()\nc()|'
+    );
+    assert.equal(show(paste(make('python', '|'), 'a()\n    b()\n    c()')), 'a()\nb()\nc()|');
+});
+
+test('Python 빈 줄의 Tab: 문자열 안의 #은 주석이 아니고, 열린 괄호 다음은 한 단계 더', () => {
+    for (const [src, spaces] of [
+        ['if c == "#":', 4],
+        ["for c in 'a#b':  # x", 4],
+        ['def f():\n    return max(', 8],
+        ['def f():\n    x = 1  # 메모:', 4],
+    ] as const)
+        assert.equal(
+            show(run(make('python', src + '\n|'), insertTab)),
+            src + '\n' + ' '.repeat(spaces) + '|'
+        );
+});
