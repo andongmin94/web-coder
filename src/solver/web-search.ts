@@ -92,10 +92,7 @@ export function setupWebSearch(els: Elements, showToast: ShowToast) {
             if (!current) field.focus();
             render();
         } catch {
-            showToast(
-                failureMessage('구글 AI 창을 열지 못했습니다. 다시 시도해 주세요.'),
-                'error'
-            );
+            showToast(failureMessage('구글 AI 창을 열지 못했습니다. 다시 시도해 주세요.'), 'error');
         }
     });
     render();

@@ -27,9 +27,7 @@ test('C++ 자동완성: clang이 늦으면 직전 결과에 지금 코드의 이
     // 처음에는 기다려서 받은 결과를 쓰고, 그것을 기억해 둡니다.
     const intel = createCppIntel(async () => {
         calls++;
-        return calls === 1
-            ? 'COMPLETION: printf : [#int#]printf(<#const char *#>)\n'
-            : never;
+        return calls === 1 ? 'COMPLETION: printf : [#int#]printf(<#const char *#>)\n' : never;
     }, 'c++17');
     const first = await intel.complete!('p', 1, false);
     assert.ok(first!.items.some((i) => i.label === 'printf'));

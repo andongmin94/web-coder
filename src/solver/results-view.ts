@@ -106,9 +106,7 @@ export const createResultsView = (deps: {
         onRunOne: (test: TestCase) => deps.runOne(test.id),
         explanationOf: (test: TestCase) => {
             const n = /^sample-(\d+)$/.exec(test.id)?.[1];
-            return n && state.problem
-                ? deps.sampleExplanation(state.problem, Number(n) + 1)
-                : null;
+            return n && state.problem ? deps.sampleExplanation(state.problem, Number(n) + 1) : null;
         },
         onToggle: (id: string) => {
             setOpen(id, !isOpen(id));

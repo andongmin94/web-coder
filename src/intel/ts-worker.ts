@@ -354,17 +354,15 @@ const handle = (req: Request): unknown => {
                 ...svc.getSyntacticDiagnostics(FILE),
                 ...svc.getSemanticDiagnostics(FILE),
             ];
-            return (
-                list
-                    // 1108: 함수 밖의 return. 로컬 실행기와 Node(CommonJS)는 코드를 함수로 감싸 실행하므로 허용됩니다.
-                    .filter((d) => d.start !== undefined && d.code !== 1108)
-                    .map((d) => ({
-                        from: d.start!,
-                        to: d.start! + Math.max(1, d.length ?? 1),
-                        severity: d.category === ts.DiagnosticCategory.Error ? 'error' : 'warning',
-                        message: ts.flattenDiagnosticMessageText(d.messageText, '\n'),
-                    }))
-            );
+            return list
+                // 1108: 함수 밖의 return. 로컬 실행기와 Node(CommonJS)는 코드를 함수로 감싸 실행하므로 허용됩니다.
+                .filter((d) => d.start !== undefined && d.code !== 1108)
+                .map((d) => ({
+                    from: d.start!,
+                    to: d.start! + Math.max(1, d.length ?? 1),
+                    severity: d.category === ts.DiagnosticCategory.Error ? 'error' : 'warning',
+                    message: ts.flattenDiagnosticMessageText(d.messageText, '\n'),
+                }));
         }
         case 'hover': {
             const info = svc.getQuickInfoAtPosition(FILE, req.pos);

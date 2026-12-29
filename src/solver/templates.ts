@@ -34,7 +34,8 @@ export const setupTemplates = (deps: {
     const updateTemplateMenu = async () => {
         if (!state.current) return;
         const custom = await storage.getTemplate(state.current.runtime);
-        els.resetButton.textContent = custom !== undefined ? '내 템플릿으로 초기화' : '템플릿으로 초기화';
+        els.resetButton.textContent =
+            custom !== undefined ? '내 템플릿으로 초기화' : '템플릿으로 초기화';
         els.clearTemplateButton.hidden = custom === undefined;
     };
 
